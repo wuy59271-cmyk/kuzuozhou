@@ -1,0 +1,217 @@
+# Kuzuozhou API 接口说明（v0.8）
+
+维护约定：**新增或变更接口时先更新本文**，再改 `api/main.py` 与 `kuzuozhou-web/src/api.ts`。
+
+## 总则
+
+| 项 | 说明 |
+|----|------|
+| 开发 Base（直连后端） | `http://127.0.0.1:8081`（本机 8080 常被占用时用 8081；与 `kuzuozhou-web/vite.config.ts` proxy 一致） |
+| 开发 Base（经 Vite） | `http://localhost:5173`，路径写 `/api/...`、`/health` |
+| 鉴权 | 进度接口需 `Authorization: Bearer <Supabase access_token>` |
+| 方法 | **GET** / **POST** / **PUT** / **PATCH** / **DELETE** |
+| 错误 | FastAPI 默认 JSON：`{"detail": "..."}` |
+
+## 服务
+
+| 服务 | 端口 | 仓库 |
+|------|------|------|
+| Content API | 8081（默认文档） | `kuzuozhou/api` |
+
+---
+
+## GET `/health`
+
+**作用**：深度健康检查，同时验证 API、MySQL、Redis。
+
+**入参**：无。
+
+**成功响应**（200）：
+
+| 字段 | 类型 | 说明 |
+|------|------|------|
+| `status` | string | 固定 `"ok"` |
+| `service.status` | string | API 状态，固定 `"ok"` |
+| `service.name` | string | 服务名 |
+| `service.version` | string | 服务版本 |
+| `mysql.status` | string | `"ok"` |
+| `mysql.latency_ms` | number? | MySQL 检查耗时 |
+| `redis.status` | string | `"ok"` |
+| `redis.latency_ms` | number? | Redis 检查耗时 |
+| `checked_at` | string | ISO 时间 |
+
+**依赖异常响应**（503）：结构与成功响应一致，顶层 `status` 为 `"degraded"`，异常依赖的 `status` 为 `"error"`，并包含 `error` 字段。
+
+---
+
+## 智能体注册 API
+
+所有接口均需 `Authorization: Bearer <Supabase access_token>`，且用户必须先登记到
+`platform_users`。`admin` 可以管理全部智能体；`member` 只能查看启用智能体，响应中不包含
+系统提示词、外部地址和凭证引用。
+
+| 方法与路径 | 权限 | 作用 |
+|---|---|---|
+| `GET /api/v1/agents` | admin / member | 查询智能体列表 |
+| `GET /api/v1/agents/{agent_key}` | admin / member | 查询智能体详情 |
+| `POST /api/v1/agents` | admin | 创建智能体 |
+| `PUT /api/v1/agents/{agent_key}` | admin | 完整更新智能体及运行配置 |
+| `PATCH /api/v1/agents/{agent_key}/enabled` | admin | 启用或停用 |
+| `DELETE /api/v1/agents/{agent_key}` | admin | 删除智能体及运行配置 |
+
+`GET /api/v1/agents?include_disabled=true` 仅管理员可用。
+
+**创建或更新请求**
+
+| 字段 | 说明 |
+|---|---|
+| `agent_key` | 小写字母/数字开头，可含 `._-`，全局唯一 |
+| `display_name` | 展示名称 |
+| `description` | 可选说明 |
+| `agent_type` | `agentscope`、`http`、`a2a` |
+| `capabilities` | 能力标签数组 |
+| `metadata` | 扩展元数据 |
+| `is_enabled` | 是否启用 |
+| `agentscope_config` | `agentscope` 类型必填 |
+| `external_config` | `http` / `a2a` 类型必填 |
+
+`http` 类型必须提供 `external_config.endpoint`；`a2a` 类型必须提供
+`external_config.agent_card_url`。外部配置中的 `auth_ref` 只保存密钥引用。
+
+**常见错误**：401 未认证；403 未登记、角色不足或查看停用智能体；409 标识重复；422 配置类型不匹配。
+
+---
+
+## GET `/api/v1/catalog`
+
+**作用**：返回完整材料目录（`library/tracks.yaml` 解析结果）。
+
+**入参**：无。
+
+**成功响应**（200）：与 YAML 结构一致，根字段 `tracks: Track[]`。
+
+**Track**
+
+| 字段 | 类型 | 说明 |
+|------|------|------|
+| `id` | string | 轨道 id，如 `ml` |
+| `title` | string | 轨道标题 |
+| `description` | string? | 说明 |
+| `items` | Item[] | 该轨论文列表 |
+
+**Item**
+
+| 字段 | 类型 | 说明 |
+|------|------|------|
+| `item_id` | string | 唯一 id |
+| `title` | string | 论文标题 |
+| `source_url` | string? | DOI 等 |
+| `translation_tier` | number? | 1 或 2 |
+| `content_mode` | string? | 如 `external_cn_community` |
+| `reading` | object? | 见下 |
+
+**reading**
+
+| 字段 | 类型 | 说明 |
+|------|------|------|
+| `en` | string? | 仓库内 `en.md` 相对路径（Markdown 原文） |
+| `en_display` | `"pdf"` \| `"markdown"`? | `pdf` 时原文 Tab 用页内 PDF |
+| `en_pdf_url` | string? | 官方/镜像 PDF URL（`en_display: pdf` 时必填） |
+| `cn` | string? | `cn.md` 路径 |
+| `guide` | string? | `guide.md`（API 仍可读；v0.6 前端不展示） |
+
+---
+
+## GET `/api/v1/items/{item_id}/reading/{tab}`
+
+**作用**：取单篇阅读内容。
+
+**路径参数**
+
+| 参数 | 说明 |
+|------|------|
+| `item_id` | 如 `ml-004-rf-2001` |
+| `tab` | `en` \| `cn` \| `guide` |
+
+**成功响应**（200）
+
+| 字段 | 类型 | 说明 |
+|------|------|------|
+| `item_id` | string | 同路径 |
+| `tab` | string | 同路径 |
+| `format` | `"markdown"` \| `"pdf"`? | 缺省视为 `markdown` |
+| `pdf_url` | string? | `format` 为 `pdf` 时存在 |
+| `markdown` | string | Markdown 正文；PDF 模式下常为 `""` |
+
+**行为**
+
+- `tab=en` 且 Item 配置 `reading.en_display: pdf`：返回 `format: pdf` + `en_pdf_url`，**不**读取 `reading.en` 文件。
+- 否则：读取 `reading.{tab}` 指向的文件，返回 `format: markdown` + 全文。
+
+**常见错误**
+
+| 状态 | 含义 |
+|------|------|
+| 404 | 未知 `item_id`、无该 tab、缺 `en_pdf_url`、或文件不存在 |
+| 400 | 路径越界 |
+
+**示例**
+
+- `GET /api/v1/items/ml-004-rf-2001/reading/en` → PDF
+- `GET /api/v1/items/ml-001-svm-1995/reading/en` → Markdown（`en.md`）
+- `GET /api/v1/items/ml-004-rf-2001/reading/cn` → `cn.md`
+
+---
+
+## GET `/api/v1/progress`
+
+**作用**：当前登录用户在 Supabase `user_progress` 表中的记录列表。
+
+**请求头**：`Authorization: Bearer <access_token>`（Supabase 登录后 `session.access_token`）。
+
+**成功响应**（200）
+
+| 字段 | 类型 | 说明 |
+|------|------|------|
+| `items` | ProgressRow[] | 可能为空数组 |
+
+**ProgressRow**
+
+| 字段 | 类型 | 说明 |
+|------|------|------|
+| `user_id` | string | UUID |
+| `item_id` | string | 材料 id |
+| `status` | `"started"` \| `"completed"` | 阅读状态 |
+| `read_at` | string? | ISO 时间（读完时） |
+| `updated_at` | string? | 更新时间 |
+
+**常见错误**：401 未带或无效 token；502 Supabase 配置或 PostgREST 错误。
+
+---
+
+## PUT `/api/v1/progress/{item_id}`
+
+**作用**：写入或更新某篇材料的进度（服务端用 service role 按 `user_id` upsert）。
+
+**路径参数**：`item_id` 须存在于目录。
+
+**请求体**（JSON）
+
+| 字段 | 类型 | 说明 |
+|------|------|------|
+| `status` | `"started"` \| `"completed"` | 必填 |
+
+**成功响应**（200）：单条 **ProgressRow**（同上）。
+
+**常见错误**：401；404 未知 `item_id`；502 数据库错误。
+
+**后端环境变量**（`api/.env`，勿提交）：`SUPABASE_URL`、`SUPABASE_SERVICE_ROLE_KEY`。
+
+**前端环境变量**（`kuzuozhou-web/.env.local`）：`VITE_SUPABASE_URL`、`VITE_SUPABASE_ANON_KEY`。
+
+---
+
+## 规划中（未实现）
+
+- Agent Service（约 :8000）会话接口
+- `user_settings` 读写 API

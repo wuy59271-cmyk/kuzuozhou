@@ -1,0 +1,33 @@
+# 智能体基础设施与 CRUD 验收
+
+## 范围
+
+- FastAPI、MySQL、Redis 和 `/health`
+- Alembic 初始迁移和智能体注册表拆分
+- `platform_users` 身份角色
+- Agent CRUD 与成员只读边界
+- 两个 AgentScope 示例智能体
+
+## 实际执行
+
+- MySQL 8.4 与 Redis 7.4 容器健康。
+- `alembic upgrade head`、降级和再次升级通过。
+- `alembic check` 无待生成迁移。
+- `/health` 返回 `200`，MySQL 和 Redis 均为 `ok`。
+- Agent CRUD 与权限的隔离数据库集成测试 `2/2` 通过。
+- 重复执行示例智能体种子脚本不会创建重复记录。
+- Python 编译和 `pip check` 通过。
+- 前端 `oxlint` 通过，但存在 2 条 React Fast Refresh / Effect 警告。
+- 前端生产构建通过，产物约 598 kB，并提示可继续做代码分包优化。
+- 统一质量脚本 `scripts/quality.ps1` 执行通过，测试数据库已自动清理。
+
+## 未完成或未验证
+
+- 正式 `platform_users` 尚无真实 Supabase 用户 UUID，未完成真实登录。
+- 未使用浏览器验证管理页面，因为 Agent 管理前端尚未实现。
+- AgentScope 运行时、真实模型对话、MCP 和 A2A 尚未接入。
+- 前端 Agent 管理界面未开始。
+
+## 结论
+
+代码已实现，自动化测试通过。不得标记为真实环境完整验收。
