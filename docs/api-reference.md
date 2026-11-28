@@ -66,6 +66,56 @@ Provider Descriptor 返回稳定 Provider 类型、展示名称、声明能力�
 `supports_probe` / `supports_runtime`。当前三个 Provider 仅支持配置管理，真实探测与
 运行时装配尚未实现，不能依据 Descriptor 宣称已可调用。
 
+**能力挂载**
+
+| 方法与路径 | 权限 | 作用 |
+|---|---|---|
+| `PUT /api/v1/agents/{agent_key}/mcp-servers/{mcp_key}` | admin | 挂载 MCP，重复调用保持幂等 |
+| `DELETE /api/v1/agents/{agent_key}/mcp-servers/{mcp_key}` | admin | 解除 MCP 挂载 |
+| `PUT /api/v1/agents/{agent_key}/skills/{skill_key}` | admin | 挂载 Skill，重复调用保持幂等 |
+| `DELETE /api/v1/agents/{agent_key}/skills/{skill_key}` | admin | 解除 Skill 挂载 |
+
+只能挂载启用状态的 MCP 或 Skill。成员读取智能体时只返回已挂载能力的名称和摘要。
+
+---
+
+## MCP 配置 API
+
+所有 MCP 配置接口仅管理员可用。
+
+| 方法与路径 | 作用 |
+|---|---|
+| `GET /api/v1/mcp-servers` | MCP 列表 |
+| `GET /api/v1/mcp-servers/{mcp_key}` | MCP 详情 |
+| `POST /api/v1/mcp-servers` | 创建 MCP |
+| `PUT /api/v1/mcp-servers/{mcp_key}` | 完整更新 MCP |
+| `PATCH /api/v1/mcp-servers/{mcp_key}/enabled` | 启用或停用 |
+| `DELETE /api/v1/mcp-servers/{mcp_key}` | 删除 MCP 及智能体关联 |
+
+支持 `stdio` 和 `http` 传输。`stdio` 必须提供 `command`，`http` 必须提供 `url`。
+`environment` 和 `headers` 只允许非敏感参数；Token、密码和密钥使用
+`secret_environment` / `secret_headers` 保存 `secret://...` 引用。
+
+管理响应只返回 `secret_environment_keys` 和 `secret_header_keys`，不回显引用值。
+更新时省略 secret 字段会保留原引用；明确提交空对象会清空。
+
+---
+
+## Skill 配置 API
+
+所有 Skill 配置接口仅管理员可用。
+
+| 方法与路径 | 作用 |
+|---|---|
+| `GET /api/v1/skills` | Skill 列表 |
+| `GET /api/v1/skills/{skill_key}` | Skill 详情 |
+| `POST /api/v1/skills` | 创建 Skill |
+| `PUT /api/v1/skills/{skill_key}` | 完整更新 Skill |
+| `PATCH /api/v1/skills/{skill_key}/enabled` | 启用或停用 |
+| `DELETE /api/v1/skills/{skill_key}` | 删除 Skill 及智能体关联 |
+
+`source_path` 必须是仓库内相对路径，拒绝绝对路径、盘符和 `..` 越界。
+
 **创建或更新请求**
 
 | 字段 | 说明 |

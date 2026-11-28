@@ -17,7 +17,9 @@ from auth import get_current_user_id
 from config import get_settings
 from database import close_connections
 from health import HealthResponse, get_health
+from mcp_api import router as mcp_router
 from progress_store import list_progress, upsert_progress
+from skill_api import router as skill_router
 
 settings = get_settings()
 
@@ -49,6 +51,8 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.include_router(agent_router)
+app.include_router(mcp_router)
+app.include_router(skill_router)
 
 _catalog_cache: dict[str, Any] | None = None
 _item_index: dict[str, dict[str, Any]] | None = None

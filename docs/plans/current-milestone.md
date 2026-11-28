@@ -2,7 +2,7 @@
 
 ## 状态
 
-`开发中`
+`自动化测试通过`
 
 ## 已完成基础
 
@@ -13,13 +13,13 @@
 - Agent 列表、详情、创建、更新、启停和删除 API。
 - Agent Provider 接口、Descriptor、Registry 和三个 Provider 配置适配器。
 - Agent CRUD 的 Provider 选择和配置校验已统一经由 Registry。
+- MCP 与 Skill 的管理员 CRUD、密钥引用和启停能力。
+- 智能体与 MCP、Skill 的幂等挂载、解除挂载和删除级联清理。
 - 两个 AgentScope 示例智能体。
 
 ## 本阶段目标
 
-1. 完成 MCP 与 Skill 的 CRUD。
-2. 完成智能体与 MCP、Skill 的挂载和解除挂载。
-3. 为 Provider 探测、凭据引用和运行时接口补充后续验收。
+本阶段配置基础已全部完成。真实 Supabase 登录、Provider 探测和运行时仍属于后续验收。
 
 ## 范围外
 

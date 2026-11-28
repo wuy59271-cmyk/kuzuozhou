@@ -58,6 +58,8 @@ uvicorn main:app --reload --host 127.0.0.1 --port 8080
 
 - 健康检查：<http://127.0.0.1:8080/health>
 - 智能体列表：`GET /api/v1/agents`
+- MCP 配置：`/api/v1/mcp-servers`
+- Skill 配置：`/api/v1/skills`
 - 目录：<http://127.0.0.1:8080/api/v1/catalog>
 - 正文：`GET /api/v1/items/ml-001-svm-1995/reading/cn`
 

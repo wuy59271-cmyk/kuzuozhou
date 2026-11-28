@@ -7,6 +7,9 @@ from typing import Any, Literal
 
 from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field
 
+from mcp_schemas import McpAttachedOut
+from skill_schemas import SkillAttachedOut
+
 AgentType = Literal["agentscope", "http", "a2a"]
 ExternalProtocol = Literal["http", "a2a"]
 
@@ -82,3 +85,5 @@ class AgentOut(BaseModel):
     updated_at: datetime
     agentscope_config: AgentscopeConfigOut | None = None
     external_config: ExternalAgentConfigOut | None = None
+    mcp_servers: list[McpAttachedOut] = Field(default_factory=list)
+    skills: list[SkillAttachedOut] = Field(default_factory=list)

@@ -202,6 +202,16 @@ class McpServerConfig(TimestampMixin, Base):
         nullable=False,
     )
     headers: Mapped[dict[str, str]] = mapped_column(JSON, default=dict, nullable=False)
+    secret_environment: Mapped[dict[str, str]] = mapped_column(
+        JSON,
+        default=dict,
+        nullable=False,
+    )
+    secret_headers: Mapped[dict[str, str]] = mapped_column(
+        JSON,
+        default=dict,
+        nullable=False,
+    )
     config: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
     is_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
 

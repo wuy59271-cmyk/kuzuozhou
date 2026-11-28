@@ -22,8 +22,10 @@ from agent_schemas import (
     ExternalAgentConfigOut,
 )
 from database import get_db
-from models import Agent
+from mcp_schemas import McpAttachedOut
+from models import Agent, McpServerConfig, SkillConfig
 from permissions import CurrentUser, UserRole, get_current_user, require_admin
+from skill_schemas import SkillAttachedOut
 
 router = APIRouter(prefix="/api/v1/agents", tags=["agents"])
 provider_registry = get_agent_provider_registry()
@@ -33,6 +35,8 @@ def _agent_query():
     return select(Agent).options(
         selectinload(Agent.agentscope_config),
         selectinload(Agent.external_config),
+        selectinload(Agent.mcp_servers),
+        selectinload(Agent.skills),
     )
 
 
@@ -72,6 +76,23 @@ def _to_out(agent: Agent, *, include_runtime: bool) -> AgentOut:
         updated_at=agent.updated_at,
         agentscope_config=agentscope_config,
         external_config=external_config,
+        mcp_servers=[
+            McpAttachedOut(
+                mcp_key=item.mcp_key,
+                display_name=item.display_name,
+                description=item.description,
+                transport=item.transport,
+            )
+            for item in sorted(agent.mcp_servers, key=lambda value: value.id)
+        ],
+        skills=[
+            SkillAttachedOut(
+                skill_key=item.skill_key,
+                display_name=item.display_name,
+                description=item.description,
+            )
+            for item in sorted(agent.skills, key=lambda value: value.id)
+        ],
     )
 
 
@@ -120,6 +141,14 @@ async def _replace_runtime_config(
 
     agent.agentscope_config = config_bundle.agentscope_config
     agent.external_config = config_bundle.external_config
+
+
+async def _reload_agent_out(
+    db: AsyncSession,
+    agent_key: str,
+) -> AgentOut:
+    db.expire_all()
+    return _to_out(await _get_agent_or_404(db, agent_key), include_runtime=True)
 
 
 @router.get("", response_model=list[AgentOut])
@@ -220,6 +249,90 @@ async def update_agent_enabled(
     await db.commit()
     await db.refresh(agent)
     return _to_out(agent, include_runtime=True)
+
+
+@router.put("/{agent_key}/mcp-servers/{mcp_key}", response_model=AgentOut)
+async def attach_mcp_server(
+    agent_key: str,
+    mcp_key: str,
+    _: CurrentUser = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> AgentOut:
+    agent = await _get_agent_or_404(db, agent_key)
+    mcp = await db.scalar(
+        select(McpServerConfig).where(McpServerConfig.mcp_key == mcp_key)
+    )
+    if mcp is None:
+        raise HTTPException(status_code=404, detail="MCP 服务不存在")
+    if not mcp.is_enabled:
+        raise HTTPException(status_code=409, detail="MCP 服务已停用")
+    if all(item.mcp_key != mcp_key for item in agent.mcp_servers):
+        agent.mcp_servers.append(mcp)
+        await db.commit()
+    return await _reload_agent_out(db, agent.agent_key)
+
+
+@router.delete(
+    "/{agent_key}/mcp-servers/{mcp_key}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def detach_mcp_server(
+    agent_key: str,
+    mcp_key: str,
+    _: CurrentUser = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    agent = await _get_agent_or_404(db, agent_key)
+    attached = next(
+        (item for item in agent.mcp_servers if item.mcp_key == mcp_key),
+        None,
+    )
+    if attached is not None:
+        agent.mcp_servers.remove(attached)
+        await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.put("/{agent_key}/skills/{skill_key}", response_model=AgentOut)
+async def attach_skill(
+    agent_key: str,
+    skill_key: str,
+    _: CurrentUser = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> AgentOut:
+    agent = await _get_agent_or_404(db, agent_key)
+    skill = await db.scalar(
+        select(SkillConfig).where(SkillConfig.skill_key == skill_key)
+    )
+    if skill is None:
+        raise HTTPException(status_code=404, detail="Skill 不存在")
+    if not skill.is_enabled:
+        raise HTTPException(status_code=409, detail="Skill 已停用")
+    if all(item.skill_key != skill_key for item in agent.skills):
+        agent.skills.append(skill)
+        await db.commit()
+    return await _reload_agent_out(db, agent.agent_key)
+
+
+@router.delete(
+    "/{agent_key}/skills/{skill_key}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def detach_skill(
+    agent_key: str,
+    skill_key: str,
+    _: CurrentUser = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    agent = await _get_agent_or_404(db, agent_key)
+    attached = next(
+        (item for item in agent.skills if item.skill_key == skill_key),
+        None,
+    )
+    if attached is not None:
+        agent.skills.remove(attached)
+        await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.delete("/{agent_key}", status_code=status.HTTP_204_NO_CONTENT)
