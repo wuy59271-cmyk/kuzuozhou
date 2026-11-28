@@ -1,0 +1,17 @@
+﻿{
+  "folders": [
+    {
+      "name": "backend (kuzuozhou)",
+      "path": "."
+    },
+    {
+      "name": "frontend (kuzuozhou-web)",
+      "path": "../kuzuozhou-web"
+    },
+    {
+      "name": "agent_platform (read-only)",
+      "path": "../agent_platform"
+    }
+  ],
+  "settings": {}
+}
