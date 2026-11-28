@@ -1,0 +1,61 @@
+# ML 轨学院派读论文顺序 + 中文译文核验（2026-10-19）
+# cn_status: pending | found_tier1 | found_tier2 | none
+# 入库：从顺序顶端起，第一篇 found_tier* 且窄论文 → ml-00N
+# 译文分级：docs/translation-tiers.md
+
+policy_ref: docs/narrow-paper-policy.md
+
+tier1_search_conclusion:
+  date: 2026-10-19
+  scope: "顺序表 rank 1–5；CCF 通讯、刘知远译者页、算法名检索"
+  result: "无窄论文 Tier 1 全文（Domingos 有 Tier 1 但非窄论文）"
+  action: "启用 Tier 2；ml-001 = SVM 1995（社区全文外链）"
+
+order:
+  - rank: 1
+    candidate_id: ml-cand-svm-1995
+    paper: "Cortes & Vapnik, Support-Vector Networks, Machine Learning 1995"
+    source_en: https://doi.org/10.1007/BF00994018
+    cn_status: found_tier2
+    cn_notes: "无 CCF/官方 PDF；社区全文译（杨万里/CSDN）作 external_cn_community"
+    item_id: ml-001-svm-1995
+
+  - rank: 2
+    candidate_id: ml-cand-adaboost-1997
+    paper: "Freund & Schapire, JCSS 1997 (AdaBoost)"
+    source_en: https://doi.org/10.1006/jcss.1997.1504
+    cn_status: none
+    cn_notes: "无社区论文级全文；辅助非全文 https://blog.csdn.net/weixin_32496547/article/details/161992161"
+
+  - rank: 3
+    candidate_id: ml-cand-bagging-1996
+    paper: "Breiman, Bagging Predictors, ML 1996"
+    source_en: https://doi.org/10.1023/A:1018054314350
+    cn_status: found_tier2
+    cn_notes: "经管之家 AcaData 个人全文译 https://bbs.pinggu.org/thread-10562221-1-1.html（禁止商用）"
+    item_id: ml-003-bagging-1996
+
+  - rank: 4
+    candidate_id: ml-cand-rf-2001
+    paper: "Breiman, Random Forests, ML 2001"
+    source_en: https://doi.org/10.1023/A:1010933404324
+    cn_status: found_tier2
+    cn_notes: "CSDN 论文研读（主要章节）https://blog.csdn.net/weixin_44750583/article/details/99431770"
+    item_id: ml-004-rf-2001
+
+  - rank: 5
+    candidate_id: ml-cand-gbm-2001
+    paper: "Friedman, Greedy Function Approximation (GBM), Ann. Statist. 2001"
+    source_en: https://doi.org/10.1214/aos/1013203451
+    cn_status: none
+    cn_notes: "仅摘要+§8 等节选（如 CSDN qq_41185868）；全文 Tier 2 未找到，暂不入库"
+
+excluded_not_narrow:
+  - paper: "Domingos 2012, A Few Useful Things About Machine Learning"
+    cn_status: found_tier1
+    cn_source: "刘知远译，CCF 通讯 2012-11"
+    reason: 通识短文，非单篇技术论文
+
+next_steps:
+  - "AdaBoost / GBM：继续找 Tier 1 或合格 Tier 2 全文后建 ml-002、ml-005"
+  - "dl 轨首篇优先 Attention 等已有 CC 社区译项目的窄论文"

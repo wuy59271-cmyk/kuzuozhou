@@ -1,0 +1,46 @@
+﻿# 苦作舟材料库 — 轨道顺序：ml → dl → rl → llm_agent
+# 产品以中文可读材料为主；见 docs/ml-cn-sources.md、docs/narrow-paper-policy.md
+
+tracks:
+  - id: ml
+    title: 机器学习
+    description: 经典 ML 窄论文；每篇须有论文级中文入口（cn.md 或 cn PDF）
+    items:
+      - item_id: ml-001-svm-1995
+        title: "支持向量网络（1995）"
+        translation_tier: 2
+        content_mode: external_cn_community
+        source_url: https://doi.org/10.1007/BF00994018
+        reading:
+          cn: library/ml/ml-001-svm-1995/cn.md
+
+      - item_id: ml-003-bagging-1996
+        title: "装袋预测器 Bagging（1996）"
+        translation_tier: 2
+        content_mode: external_cn_community
+        source_url: https://doi.org/10.1023/A:1018054314350
+        reading:
+          cn: library/ml/ml-003-bagging-1996/cn.md
+
+      - item_id: ml-004-rf-2001
+        title: "随机森林（2001）"
+        translation_tier: 2
+        content_mode: external_cn_community
+        source_url: https://doi.org/10.1023/A:1010933404324
+        reading:
+          cn: library/ml/ml-004-rf-2001/cn.md
+
+  - id: dl
+    title: 深度学习
+    description: CNN、ResNet、Transformer 等单篇原论文
+    items: []
+
+  - id: rl
+    title: 强化学习
+    description: MDP、值函数、深度 RL（DQN、策略梯度等）单篇原论文
+    items: []
+
+  - id: llm_agent
+    title: LLM 与 Agent
+    description: RAG、Tool-use、RSI 等单篇原论文
+    items: []

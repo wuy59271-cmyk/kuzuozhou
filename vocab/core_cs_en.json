@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "description": "苦作舟计算机专业英语 — v0 示例词条，后续扩至约 100",
+  "entries": [
+    {
+      "id": "generalization",
+      "en": "generalization",
+      "zh": "泛化",
+      "hint": "模型在新数据上的表现"
+    },
+    {
+      "id": "overfitting",
+      "en": "overfitting",
+      "zh": "过拟合",
+      "hint": "训练集上很好、测试集变差"
+    },
+    {
+      "id": "gradient",
+      "en": "gradient",
+      "zh": "梯度",
+      "hint": "损失对参数的导数方向"
+    },
+    {
+      "id": "embedding",
+      "en": "embedding",
+      "zh": "嵌入",
+      "hint": "离散对象到连续向量的表示"
+    },
+    {
+      "id": "inference",
+      "en": "inference",
+      "zh": "推理",
+      "hint": "用已训练模型做预测（勿与「推断」口语混用时可看上下文）"
+    }
+  ]
+}
