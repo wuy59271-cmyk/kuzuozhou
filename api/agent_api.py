@@ -8,6 +8,12 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from agent_providers import get_agent_provider_registry
+from agent_providers.base import (
+    AgentProviderConfigError,
+    AgentProviderDescriptor,
+    ProviderConfigBundle,
+)
 from agent_schemas import (
     AgentEnabledUpdate,
     AgentOut,
@@ -16,10 +22,11 @@ from agent_schemas import (
     ExternalAgentConfigOut,
 )
 from database import get_db
-from models import Agent, AgentscopeAgentConfig, ExternalAgentConfig
+from models import Agent
 from permissions import CurrentUser, UserRole, get_current_user, require_admin
 
 router = APIRouter(prefix="/api/v1/agents", tags=["agents"])
+provider_registry = get_agent_provider_registry()
 
 
 def _agent_query():
@@ -71,15 +78,10 @@ def _to_out(agent: Agent, *, include_runtime: bool) -> AgentOut:
 async def _get_agent_or_404(
     db: AsyncSession,
     agent_key: str,
-    *,
-    include_runtime: bool = True,
 ) -> Agent:
     agent = await db.scalar(_agent_query().where(Agent.agent_key == agent_key))
     if agent is None:
         raise HTTPException(status_code=404, detail="智能体不存在")
-    if not include_runtime:
-        agent.agentscope_config = None
-        agent.external_config = None
     return agent
 
 
@@ -93,73 +95,19 @@ def _apply_common(agent: Agent, body: AgentWrite) -> None:
     agent.is_enabled = body.is_enabled
 
 
-def _new_agentscope_config(body: AgentWrite) -> AgentscopeAgentConfig:
-    assert body.agentscope_config is not None
-    config = body.agentscope_config
-    return AgentscopeAgentConfig(
-        model_provider=config.model_provider,
-        model_name=config.model_name,
-        system_prompt=config.system_prompt,
-        runtime_config=config.runtime_config,
-    )
-
-
-def _new_external_config(body: AgentWrite) -> ExternalAgentConfig:
-    assert body.external_config is not None
-    config = body.external_config
-    return ExternalAgentConfig(
-        protocol=config.protocol,
-        endpoint=str(config.endpoint) if config.endpoint is not None else None,
-        agent_card_url=(
-            str(config.agent_card_url)
-            if config.agent_card_url is not None
-            else None
-        ),
-        auth_type=config.auth_type,
-        auth_ref=config.auth_ref,
-        timeout_seconds=config.timeout_seconds,
-        runtime_config=config.runtime_config,
-    )
+def _prepare_config(body: AgentWrite) -> ProviderConfigBundle:
+    try:
+        provider = provider_registry.validate(body)
+        return provider.build_config(body)
+    except AgentProviderConfigError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 async def _replace_runtime_config(
     db: AsyncSession,
     agent: Agent,
-    body: AgentWrite,
+    config_bundle: ProviderConfigBundle,
 ) -> None:
-    if agent.agent_type == body.agent_type:
-        if body.agent_type == "agentscope":
-            assert body.agentscope_config is not None
-            config = body.agentscope_config
-            if agent.agentscope_config is None:
-                agent.agentscope_config = _new_agentscope_config(body)
-            else:
-                agent.agentscope_config.model_provider = config.model_provider
-                agent.agentscope_config.model_name = config.model_name
-                agent.agentscope_config.system_prompt = config.system_prompt
-                agent.agentscope_config.runtime_config = config.runtime_config
-            return
-
-        assert body.external_config is not None
-        config = body.external_config
-        if agent.external_config is None:
-            agent.external_config = _new_external_config(body)
-        else:
-            agent.external_config.protocol = config.protocol
-            agent.external_config.endpoint = (
-                str(config.endpoint) if config.endpoint is not None else None
-            )
-            agent.external_config.agent_card_url = (
-                str(config.agent_card_url)
-                if config.agent_card_url is not None
-                else None
-            )
-            agent.external_config.auth_type = config.auth_type
-            agent.external_config.auth_ref = config.auth_ref
-            agent.external_config.timeout_seconds = config.timeout_seconds
-            agent.external_config.runtime_config = config.runtime_config
-        return
-
     old_agentscope = agent.agentscope_config
     old_external = agent.external_config
     agent.agentscope_config = None
@@ -170,10 +118,8 @@ async def _replace_runtime_config(
         await db.delete(old_external)
     await db.flush()
 
-    if body.agent_type == "agentscope":
-        agent.agentscope_config = _new_agentscope_config(body)
-    else:
-        agent.external_config = _new_external_config(body)
+    agent.agentscope_config = config_bundle.agentscope_config
+    agent.external_config = config_bundle.external_config
 
 
 @router.get("", response_model=list[AgentOut])
@@ -189,6 +135,16 @@ async def list_agents(
         stmt = stmt.where(Agent.is_enabled.is_(True))
     agents = (await db.scalars(stmt)).all()
     return [_to_out(agent, include_runtime=user.role == UserRole.ADMIN) for agent in agents]
+
+
+@router.get(
+    "/providers",
+    response_model=list[AgentProviderDescriptor],
+)
+async def list_agent_providers(
+    _: CurrentUser = Depends(require_admin),
+) -> list[AgentProviderDescriptor]:
+    return provider_registry.descriptors()
 
 
 @router.get("/{agent_key}", response_model=AgentOut)
@@ -209,12 +165,11 @@ async def create_agent(
     _: CurrentUser = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ) -> AgentOut:
+    config_bundle = _prepare_config(body)
     agent = Agent()
     _apply_common(agent, body)
-    if body.agent_type == "agentscope":
-        agent.agentscope_config = _new_agentscope_config(body)
-    else:
-        agent.external_config = _new_external_config(body)
+    agent.agentscope_config = config_bundle.agentscope_config
+    agent.external_config = config_bundle.external_config
     db.add(agent)
     try:
         await db.commit()
@@ -232,8 +187,9 @@ async def update_agent(
     _: CurrentUser = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ) -> AgentOut:
+    config_bundle = _prepare_config(body)
     agent = await _get_agent_or_404(db, agent_key)
-    await _replace_runtime_config(db, agent, body)
+    await _replace_runtime_config(db, agent, config_bundle)
     agent.agent_key = body.agent_key
     agent.display_name = body.display_name
     agent.description = body.description

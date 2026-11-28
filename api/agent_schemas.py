@@ -5,20 +5,24 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import AnyHttpUrl, BaseModel, Field, model_validator
+from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field
 
 AgentType = Literal["agentscope", "http", "a2a"]
 ExternalProtocol = Literal["http", "a2a"]
 
 
-class AgentscopeConfigInput(BaseModel):
+class StrictInputModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class AgentscopeConfigInput(StrictInputModel):
     model_provider: str | None = Field(default=None, max_length=100)
     model_name: str | None = Field(default=None, max_length=200)
     system_prompt: str | None = None
     runtime_config: dict[str, Any] = Field(default_factory=dict)
 
 
-class ExternalAgentConfigInput(BaseModel):
+class ExternalAgentConfigInput(StrictInputModel):
     protocol: ExternalProtocol
     endpoint: AnyHttpUrl | None = None
     agent_card_url: AnyHttpUrl | None = None
@@ -28,7 +32,7 @@ class ExternalAgentConfigInput(BaseModel):
     runtime_config: dict[str, Any] = Field(default_factory=dict)
 
 
-class AgentWrite(BaseModel):
+class AgentWrite(StrictInputModel):
     agent_key: str = Field(
         min_length=2,
         max_length=100,
@@ -43,29 +47,7 @@ class AgentWrite(BaseModel):
     agentscope_config: AgentscopeConfigInput | None = None
     external_config: ExternalAgentConfigInput | None = None
 
-    @model_validator(mode="after")
-    def validate_runtime_config(self) -> AgentWrite:
-        if self.agent_type == "agentscope":
-            if self.agentscope_config is None:
-                raise ValueError("AgentScope 智能体必须提供 agentscope_config")
-            if self.external_config is not None:
-                raise ValueError("AgentScope 智能体不能提供 external_config")
-            return self
-
-        if self.external_config is None:
-            raise ValueError("外部智能体必须提供 external_config")
-        if self.agentscope_config is not None:
-            raise ValueError("外部智能体不能提供 agentscope_config")
-        if self.external_config.protocol != self.agent_type:
-            raise ValueError("external_config.protocol 必须与 agent_type 一致")
-        if self.agent_type == "http" and self.external_config.endpoint is None:
-            raise ValueError("HTTP 智能体必须提供 endpoint")
-        if self.agent_type == "a2a" and self.external_config.agent_card_url is None:
-            raise ValueError("A2A 智能体必须提供 agent_card_url")
-        return self
-
-
-class AgentEnabledUpdate(BaseModel):
+class AgentEnabledUpdate(StrictInputModel):
     is_enabled: bool
 
 

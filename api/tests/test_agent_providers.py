@@ -1,0 +1,148 @@
+"""Unit tests for agent providers and registry."""
+
+from __future__ import annotations
+
+import unittest
+
+from agent_providers.agentscope import AgentscopeProvider
+from agent_providers.base import (
+    AgentProbeNotSupportedError,
+    AgentProviderConfigError,
+    DuplicateAgentProviderError,
+    UnknownAgentProviderError,
+)
+from agent_providers.registry import get_agent_provider_registry
+from agent_schemas import (
+    AgentscopeConfigInput,
+    AgentWrite,
+    ExternalAgentConfigInput,
+)
+
+
+def agentscope_body(**overrides) -> AgentWrite:
+    values = {
+        "agent_key": "test-agent",
+        "display_name": "测试智能体",
+        "agent_type": "agentscope",
+        "agentscope_config": AgentscopeConfigInput(
+            model_provider="deepseek",
+            model_name="deepseek-chat",
+            system_prompt="你是测试助手",
+            runtime_config={"max_iters": 10},
+        ),
+    }
+    values.update(overrides)
+    return AgentWrite(**values)
+
+
+def http_body(**overrides) -> AgentWrite:
+    values = {
+        "agent_key": "test-http",
+        "display_name": "测试 HTTP 智能体",
+        "agent_type": "http",
+        "external_config": ExternalAgentConfigInput(
+            protocol="http",
+            endpoint="https://example.com/agent",
+            timeout_seconds=30,
+        ),
+    }
+    values.update(overrides)
+    return AgentWrite(**values)
+
+
+def a2a_body(**overrides) -> AgentWrite:
+    values = {
+        "agent_key": "test-a2a",
+        "display_name": "测试 A2A 智能体",
+        "agent_type": "a2a",
+        "external_config": ExternalAgentConfigInput(
+            protocol="a2a",
+            agent_card_url="https://example.com/agent-card.json",
+            auth_type="bearer",
+            auth_ref="secret://agents/test-a2a",
+            timeout_seconds=30,
+        ),
+    }
+    values.update(overrides)
+    return AgentWrite(**values)
+
+
+class AgentProviderRegistryTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.registry = get_agent_provider_registry()
+
+    def test_builtin_descriptors_are_available(self) -> None:
+        descriptors = self.registry.descriptors()
+        self.assertEqual(
+            [item.provider_type for item in descriptors],
+            ["a2a", "agentscope", "http"],
+        )
+        for descriptor in descriptors:
+            self.assertEqual(descriptor.capabilities, ["configuration"])
+            self.assertFalse(descriptor.supports_probe)
+            self.assertFalse(descriptor.supports_runtime)
+            field_keys = [field.key for field in descriptor.fields]
+            self.assertEqual(len(field_keys), len(set(field_keys)))
+
+    def test_duplicate_provider_is_rejected(self) -> None:
+        from agent_providers.registry import AgentProviderRegistry
+
+        with self.assertRaises(DuplicateAgentProviderError):
+            AgentProviderRegistry(
+                [AgentscopeProvider(), AgentscopeProvider()]
+            )
+
+    def test_unknown_provider_is_rejected(self) -> None:
+        with self.assertRaises(UnknownAgentProviderError):
+            self.registry.get("unknown")
+
+    def test_configs_are_validated_by_provider(self) -> None:
+        self.registry.validate(agentscope_body())
+        self.registry.validate(http_body())
+        self.registry.validate(a2a_body())
+
+        with self.assertRaises(AgentProviderConfigError):
+            self.registry.validate(
+                agentscope_body(agentscope_config=None)
+            )
+        with self.assertRaises(AgentProviderConfigError):
+            self.registry.validate(
+                http_body(
+                    external_config=ExternalAgentConfigInput(
+                        protocol="http",
+                        agent_card_url="https://example.com/card.json",
+                    )
+                )
+            )
+        with self.assertRaises(AgentProviderConfigError):
+            self.registry.validate(
+                a2a_body(
+                    external_config=ExternalAgentConfigInput(
+                        protocol="a2a",
+                        agent_card_url="https://example.com/card.json",
+                        auth_ref="plain-text-token",
+                    )
+                )
+            )
+
+    def test_provider_builds_typed_storage_config(self) -> None:
+        agentscope_config = self.registry.get("agentscope").build_config(
+            agentscope_body()
+        )
+        self.assertIsNotNone(agentscope_config.agentscope_config)
+        self.assertIsNone(agentscope_config.external_config)
+
+        a2a_config = self.registry.get("a2a").build_config(a2a_body())
+        self.assertIsNone(a2a_config.agentscope_config)
+        self.assertEqual(a2a_config.external_config.protocol, "a2a")
+
+
+class AgentProviderSkeletonTest(unittest.IsolatedAsyncioTestCase):
+    async def test_probe_does_not_fake_success(self) -> None:
+        provider = get_agent_provider_registry().get("http")
+        with self.assertRaises(AgentProbeNotSupportedError):
+            await provider.probe(http_body())
+
+
+if __name__ == "__main__":
+    unittest.main()

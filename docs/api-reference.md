@@ -53,6 +53,7 @@
 | 方法与路径 | 权限 | 作用 |
 |---|---|---|
 | `GET /api/v1/agents` | admin / member | 查询智能体列表 |
+| `GET /api/v1/agents/providers` | admin | 查询 Provider Descriptor |
 | `GET /api/v1/agents/{agent_key}` | admin / member | 查询智能体详情 |
 | `POST /api/v1/agents` | admin | 创建智能体 |
 | `PUT /api/v1/agents/{agent_key}` | admin | 完整更新智能体及运行配置 |
@@ -60,6 +61,10 @@
 | `DELETE /api/v1/agents/{agent_key}` | admin | 删除智能体及运行配置 |
 
 `GET /api/v1/agents?include_disabled=true` 仅管理员可用。
+
+Provider Descriptor 返回稳定 Provider 类型、展示名称、声明能力、配置字段和
+`supports_probe` / `supports_runtime`。当前三个 Provider 仅支持配置管理，真实探测与
+运行时装配尚未实现，不能依据 Descriptor 宣称已可调用。
 
 **创建或更新请求**
 

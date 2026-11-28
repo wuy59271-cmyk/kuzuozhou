@@ -60,6 +60,13 @@ class AgentApiTest(unittest.TestCase):
 
     def test_agent_crud_and_permissions(self) -> None:
         self.as_user(ADMIN_ID)
+        providers = self.client.get("/api/v1/agents/providers")
+        self.assertEqual(providers.status_code, 200, providers.text)
+        self.assertEqual(
+            [item["provider_type"] for item in providers.json()],
+            ["a2a", "agentscope", "http"],
+        )
+
         local_payload = {
             "agent_key": "test-tutor",
             "display_name": "测试导师",
@@ -86,6 +93,9 @@ class AgentApiTest(unittest.TestCase):
         self.assertEqual(duplicate.status_code, 409, duplicate.text)
 
         self.as_user(MEMBER_ID)
+        member_providers = self.client.get("/api/v1/agents/providers")
+        self.assertEqual(member_providers.status_code, 403, member_providers.text)
+
         member_list = self.client.get("/api/v1/agents")
         self.assertEqual(member_list.status_code, 200, member_list.text)
         self.assertIsNone(member_list.json()[0]["agentscope_config"])

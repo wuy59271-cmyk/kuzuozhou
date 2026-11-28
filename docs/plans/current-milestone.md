@@ -11,16 +11,15 @@
 - 多智能体注册表、AgentScope 配置表、外部智能体配置表。
 - Supabase 身份下的 `admin` / `member` 两级权限。
 - Agent 列表、详情、创建、更新、启停和删除 API。
+- Agent Provider 接口、Descriptor、Registry 和三个 Provider 配置适配器。
+- Agent CRUD 的 Provider 选择和配置校验已统一经由 Registry。
 - 两个 AgentScope 示例智能体。
 
 ## 本阶段目标
 
-1. 引入 `AgentProvider` 接口、Descriptor 和 Provider Registry。
-2. 实现 AgentScope、HTTP、A2A 三个 Provider 的最小骨架。
-3. Agent CRUD 通过 Registry 校验 Provider 和配置。
-4. 完成 MCP 与 Skill 的 CRUD。
-5. 完成智能体与 MCP、Skill 的挂载和解除挂载。
-6. 建立统一质量检查和隔离数据库测试。
+1. 完成 MCP 与 Skill 的 CRUD。
+2. 完成智能体与 MCP、Skill 的挂载和解除挂载。
+3. 为 Provider 探测、凭据引用和运行时接口补充后续验收。
 
 ## 范围外
 
@@ -33,7 +32,7 @@
 ## 完成门槛
 
 - Registry 对重复、未知和非法 Provider 失败关闭。
-- 三个 Provider 至少通过 Descriptor 和配置校验测试。
+- 三个 Provider 已完成 Descriptor 和配置校验；真实探测和运行仍待实现。
 - Agent、MCP、Skill CRUD 均使用隔离数据库测试。
 - 成员无法修改资源，管理员可以挂载和解除能力。
 - `/health`、迁移检查、后端测试和前端构建通过。

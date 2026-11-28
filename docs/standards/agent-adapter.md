@@ -8,6 +8,10 @@
 - `http`：普通 HTTP 业务智能体。
 - `a2a`：支持 A2A Agent Card 和标准消息任务的智能体。
 
+当前实现状态：三个 Provider 已完成配置校验、Descriptor 和 Registry；真实探测和
+运行时装配尚未实现，因此 Descriptor 明确声明 `supports_probe=false` 和
+`supports_runtime=false`。
+
 ## 统一接口
 
 Python 实现至少提供：
