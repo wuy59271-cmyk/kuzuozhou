@@ -1,0 +1,66 @@
+# Kuzuozhou API (v0.8)
+
+FastAPI 服务提供阅读内容、智能体配置基础设施和健康检查。
+
+## 基础设施
+
+启动本地 MySQL 8.4 与 Redis：
+
+```powershell
+cd D:\Project\kuzuozhou\api
+docker compose up -d
+```
+
+通过 Alembic 创建以下 MySQL 表：
+
+- `agents`：平台统一智能体注册表
+- `platform_users`：Supabase 用户与平台角色映射
+- `agentscope_agent_configs`：本地 AgentScope 的运行配置
+- `external_agent_configs`：HTTP / A2A 外部智能体接入配置
+- `mcp_server_configs`：stdio / HTTP MCP 服务配置
+- `skill_configs`：技能来源、说明及配置
+- `agent_mcp_servers`、`agent_skills`：智能体与 MCP、技能的关联表
+
+数据库结构由 Alembic 管理，应用启动时不会自动改表。
+表职责和类型约束见 [多智能体注册模型](../docs/agent-registry-schema.md)。
+
+## 安装与启动
+
+```powershell
+cd D:\Project\kuzuozhou\api
+python -m venv .venv
+.\.venv\Scripts\activate
+pip install -r requirements.txt
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+.\.venv\Scripts\alembic.exe upgrade head
+.\.venv\Scripts\python.exe scripts\seed_example_agents.py
+uvicorn main:app --reload --host 127.0.0.1 --port 8080
+```
+
+如果数据库是在引入 Alembic 前由 `create_all` 创建的，只需执行一次基线标记：
+
+```powershell
+.\.venv\Scripts\alembic.exe stamp head
+```
+
+已有 Alembic 管理的数据库不要重复执行 `stamp`。
+
+## 平台用户
+
+用户必须先登记角色才能访问智能体接口。复制 Supabase 用户 UUID 后执行：
+
+```powershell
+.\.venv\Scripts\python.exe scripts\set_platform_user.py --user-id <UUID> --role admin
+.\.venv\Scripts\python.exe scripts\set_platform_user.py --user-id <UUID> --role member
+```
+
+`admin` 可以管理全部资源；`member` 只能查看和运行已启用智能体。未登记用户默认返回 `403`。
+
+- 健康检查：<http://127.0.0.1:8080/health>
+- 智能体列表：`GET /api/v1/agents`
+- 目录：<http://127.0.0.1:8080/api/v1/catalog>
+- 正文：`GET /api/v1/items/ml-001-svm-1995/reading/cn`
+
+`/health` 只有在 API、MySQL、Redis 全部正常时返回 `200`；任一依赖异常时返回 `503`，并在对应字段中给出错误。
+
+前端开发时默认通过 Vite 代理访问 `/api`（见 `kuzuozhou-web`）。接口字段见 [docs/api-reference.md](../docs/api-reference.md)。
