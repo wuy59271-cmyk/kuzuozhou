@@ -26,7 +26,7 @@
 - 新 Gmail 管理员账号已通过真实 Supabase 登录验证，健康检查、智能体、Provider
   和 MCP 管理接口均返回 `200`。
 - 第二个用户尚未在 Supabase 注册，普通成员权限尚未登记和验收。
-- 旧 163 账号的 `platform_users` 平台授权已删除；Supabase Auth 登录账号本身仍保留。
+- 旧 163 账号的 `platform_users` 平台授权和 Supabase Auth 登录账号均已删除。
 - 未使用浏览器验证管理页面，因为 Agent 管理前端尚未实现。
 - AgentScope 运行时、真实模型对话、MCP 和 A2A 尚未接入。
 - 前端 Agent 管理界面未开始。
