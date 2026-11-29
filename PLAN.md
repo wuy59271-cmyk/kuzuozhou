@@ -13,7 +13,8 @@
 - [x] v0.5 阅读器：**双仓** `kuzuozhou` Content API + `kuzuozhou-web` (:5173)；见 [docs/dev-workflow.md](docs/dev-workflow.md)
 - [x] v0.6 原文：**RF/Bagging 页内 PDF**（`en_display`）；去掉导读 Tab；见 [docs/api-reference.md](docs/api-reference.md)
 - [ ] **产品设计 Gate**：[docs/product-design-workbook.md](docs/product-design-workbook.md) §1～§9 完成后再 M1 开发
-- [ ] v0.5+ / 前端 v1：**右栏舟师** 双栏（非 AgentScope 官方 UI）
+- [x] v0.5+ / 前端 v1：**右栏舟师** 双栏（非 AgentScope 官方 UI）
+- [x] v0.8：舟师多轮会话、历史恢复、阅读上下文注入和运行记录
 - [ ] v1：日推 Schedule + 设置持久化 + 复习评语运行时
 - [ ] **商用前**：复审全部 `translation_tier: 2` 译文（含 CSDN 外链），见 `docs/translation-tiers.md`
 - [ ] v2+：RAG 按篇检索、工作/非工作 IDE 布局、域名与部署

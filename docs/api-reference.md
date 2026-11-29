@@ -57,6 +57,8 @@
 | `pending_restart` | 是否存在等待重启的配置变化 |
 | `app_version` | 当前运行版本 |
 | `agent_chat_timeout_seconds` | 当前聊天超时 |
+| `agent_runtime_idle_ttl_seconds` | 会话运行态空闲回收时间 |
+| `agent_runtime_sweep_interval_seconds` | 运行态缓存扫描间隔 |
 | `deepseek_base_url` | 当前模型 Base URL |
 | `deepseek_key_configured` | 模型 Key 是否已配置 |
 
@@ -104,11 +106,17 @@ Provider Descriptor 返回稳定 Provider 类型、展示名称、声明能力�
 | 字段 | 类型 | 说明 |
 |---|---|---|
 | `message` | string | 1～20000 字符的用户消息 |
+| `session_id` | string? | 继续已有会话；省略时创建新会话 |
+| `reading_context` | object? | 当前阅读材料与选中文本 |
+| `reading_context.item_id` | string? | 目录中的材料 ID；不存在时返回 422 |
+| `reading_context.selected_text` | string? | 用户选中文本，最多 5000 字符 |
 
 **成功响应**（200）
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
+| `session_id` | string | 持久化会话 ID |
+| `run_id` | string | 本次运行记录 ID |
 | `agent_key` | string | 运行的智能体 |
 | `reply_id` | string? | AgentScope 回复 ID |
 | `text` | string | 完整模型回复 |
@@ -123,7 +131,13 @@ Provider Descriptor 返回稳定 Provider 类型、展示名称、声明能力�
 - `502`：模型调用失败
 - `503`：缺少模型密钥
 
-当前支持单轮非流式和单轮流式对话；多轮会话尚未实现。
+同一用户在同一智能体下传入相同 `session_id` 即可继续多轮对话。服务会恢复
+最近 100 条用户/助手消息；进程内运行态按“用户 + 智能体 + 会话”缓存，空闲
+达到 `agent_runtime_idle_ttl_seconds` 后回收。跨进程或缓存失效时会从 MySQL
+历史重建 AgentScope 上下文。
+
+请求中的 `reading_context` 会作为内部提示注入模型，包含材料标题、阅读进度和
+选中的文本；用户原始消息仍按原文持久化，不保存内部提示。
 
 ### POST `/api/v1/agents/{agent_key}/chat/stream`
 
@@ -133,12 +147,25 @@ Provider Descriptor 返回稳定 Provider 类型、展示名称、声明能力�
 
 | `event` | 数据 | 说明 |
 |---|---|---|
+| `session` | `session_id`, `run_id` | 首个事件；前端据此继续同一会话 |
 | `start` | `reply_id`, `name` | 开始回复 |
 | `text_delta` | `reply_id`, `delta` | 增量文本 |
 | `done` | `reply_id`, `finished_reason` | 回复结束 |
 | `error` | `message` | 流开始后的模型错误 |
 
-响应头包含 `Cache-Control: no-cache` 和 `X-Accel-Buffering: no`。当前仍为单轮对话。
+响应头包含 `Cache-Control: no-cache` 和 `X-Accel-Buffering: no`。成功结束后，
+服务端保存助手消息并把运行记录标记为 `completed`；模型或数据库异常标记为
+`failed`；客户端主动断开时标记为 `interrupted`。
+
+### 会话 API
+
+| 方法与路径 | 权限 | 作用 |
+|---|---|---|
+| `GET /api/v1/agent-sessions?agent_key={agent_key}` | 会话所有者 | 最近 50 个会话 |
+| `GET /api/v1/agent-sessions/{session_id}/messages` | 会话所有者 | 会话详情与全部消息 |
+
+会话按 `user_id` 隔离。用户只能读取自己的会话；不存在的会话和他人会话统一返回
+404，避免泄露会话是否存在。会话列表按更新时间倒序，消息按创建顺序返回。
 
 ---
 
@@ -324,6 +351,8 @@ Provider Descriptor 返回稳定 Provider 类型、展示名称、声明能力�
 **常见错误**：401；404 未知 `item_id`；502 数据库错误。
 
 **后端环境变量**（`api/.env`，勿提交）：`SUPABASE_URL`、`SUPABASE_SERVICE_ROLE_KEY`。
+如果本机 DNS 将 Supabase 解析到代理伪地址，可通过
+`SUPABASE_CONNECT_IP` 指定后端固定连接 IP；TLS 仍按原域名校验。
 
 **前端环境变量**（`kuzuozhou-web/.env.local`）：`VITE_SUPABASE_URL`、`VITE_SUPABASE_ANON_KEY`。
 
@@ -331,5 +360,4 @@ Provider Descriptor 返回稳定 Provider 类型、展示名称、声明能力�
 
 ## 规划中（未实现）
 
-- Agent Service（约 :8000）会话接口
 - `user_settings` 读写 API
