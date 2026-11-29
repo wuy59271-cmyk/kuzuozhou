@@ -5,9 +5,8 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any
 
-import httpx
-
 from auth import _require_config
+from supabase_http import create_supabase_client
 
 
 def _headers() -> dict[str, str]:
@@ -26,7 +25,7 @@ async def list_progress(user_id: str) -> list[dict[str, Any]]:
         "user_id": f"eq.{user_id}",
         "select": "user_id,item_id,status,read_at,updated_at",
     }
-    async with httpx.AsyncClient(timeout=15.0) as client:
+    async with create_supabase_client() as client:
         resp = await client.get(url, headers=_headers(), params=params)
     if resp.status_code != 200:
         raise RuntimeError(f"list_progress failed: {resp.status_code} {resp.text}")
@@ -51,7 +50,7 @@ async def upsert_progress(
         **_headers(),
         "Prefer": "resolution=merge-duplicates,return=representation",
     }
-    async with httpx.AsyncClient(timeout=15.0) as client:
+    async with create_supabase_client() as client:
         resp = await client.post(
             f"{base}/rest/v1/user_progress",
             headers=headers,

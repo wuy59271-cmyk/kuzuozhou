@@ -8,6 +8,7 @@ from fastapi import Header, HTTPException
 from pydantic import SecretStr
 
 from config import get_settings
+from supabase_http import create_supabase_client
 
 load_dotenv()
 
@@ -37,14 +38,20 @@ async def get_current_user_id(
         raise HTTPException(status_code=401, detail="Empty Bearer token")
 
     base, apikey = _require_config()
-    async with httpx.AsyncClient(timeout=15.0) as client:
-        resp = await client.get(
-            f"{base}/auth/v1/user",
-            headers={
-                "Authorization": f"Bearer {token}",
-                "apikey": apikey,
-            },
-        )
+    try:
+        async with create_supabase_client() as client:
+            resp = await client.get(
+                f"{base}/auth/v1/user",
+                headers={
+                    "Authorization": f"Bearer {token}",
+                    "apikey": apikey,
+                },
+            )
+    except httpx.HTTPError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="身份服务暂时不可用",
+        ) from exc
 
     if resp.status_code != 200:
         raise HTTPException(status_code=401, detail="Invalid or expired session")
