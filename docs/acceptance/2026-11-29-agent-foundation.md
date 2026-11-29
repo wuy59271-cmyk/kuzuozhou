@@ -23,7 +23,8 @@
 
 ## 未完成或未验证
 
-- 正式 `platform_users` 尚无真实 Supabase 用户 UUID，未完成真实登录。
+- 已登记 1 个真实 Supabase 管理员账号；尚未取得用户登录后的 access token 做接口验收。
+- 第二个用户尚未在 Supabase 注册，普通成员权限尚未登记和验收。
 - 未使用浏览器验证管理页面，因为 Agent 管理前端尚未实现。
 - AgentScope 运行时、真实模型对话、MCP 和 A2A 尚未接入。
 - 前端 Agent 管理界面未开始。
