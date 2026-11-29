@@ -56,8 +56,21 @@ uvicorn main:app --reload --host 127.0.0.1 --port 8080
 
 `admin` 可以管理全部资源；`member` 只能查看和运行已启用智能体。未登记用户默认返回 `403`。
 
+## 模型配置
+
+AgentScope 运行时当前使用 DeepSeek。在 `api/.env` 中设置：
+
+```text
+DEEPSEEK_API_KEY=...
+DEEPSEEK_BASE_URL=https://api.deepseek.com
+AGENT_CHAT_TIMEOUT_SECONDS=120
+```
+
+密钥只保存在本机被 Git 忽略的环境文件中。
+
 - 健康检查：<http://127.0.0.1:8080/health>
 - 智能体列表：`GET /api/v1/agents`
+- 智能体聊天：`POST /api/v1/agents/{agent_key}/chat`
 - MCP 配置：`/api/v1/mcp-servers`
 - Skill 配置：`/api/v1/skills`
 - 目录：<http://127.0.0.1:8080/api/v1/catalog>

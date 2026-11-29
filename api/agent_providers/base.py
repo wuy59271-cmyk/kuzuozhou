@@ -35,6 +35,22 @@ class AgentRuntimeNotSupportedError(AgentProviderError):
     pass
 
 
+class AgentModelConfigurationError(AgentProviderError):
+    pass
+
+
+@dataclass(frozen=True)
+class AgentChatResult:
+    text: str
+    reply_id: str | None = None
+
+
+class AgentRuntime(Protocol):
+    async def reply(self, message: str) -> AgentChatResult: ...
+
+    async def close(self) -> None: ...
+
+
 class ProviderConfigField(BaseModel):
     model_config = ConfigDict(frozen=True)
 
@@ -88,7 +104,7 @@ class AgentProvider(Protocol):
 
     async def probe(self, body: AgentWrite) -> None: ...
 
-    async def build_runtime(self, agent: object) -> object: ...
+    async def build_runtime(self, agent: object) -> AgentRuntime: ...
 
     async def close(self) -> None: ...
 

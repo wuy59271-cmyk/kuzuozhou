@@ -10,6 +10,8 @@ from sqlalchemy import create_engine, delete
 from sqlalchemy.orm import Session
 
 import main
+from agent_chat_service import get_agent_chat_service
+from agent_providers.base import AgentChatResult
 from auth import get_current_user_id
 from config import get_settings
 from models import Agent, PlatformUser
@@ -361,6 +363,72 @@ class AgentApiTest(unittest.TestCase):
         linked_agent = self.client.get("/api/v1/agents/resource-agent")
         self.assertEqual(linked_agent.json()["mcp_servers"], [])
         self.assertEqual(linked_agent.json()["skills"], [])
+
+    def test_agent_chat_route_uses_runtime_and_permissions(self) -> None:
+        class FakeChatService:
+            def __init__(self) -> None:
+                self.messages: list[str] = []
+
+            async def chat(self, agent, message: str) -> AgentChatResult:
+                self.messages.append(message)
+                return AgentChatResult(
+                    text=f"{agent.display_name}：{message}",
+                    reply_id="reply-test",
+                )
+
+        fake_service = FakeChatService()
+        main.app.dependency_overrides[get_agent_chat_service] = (
+            lambda: fake_service
+        )
+        try:
+            self.as_user(ADMIN_ID)
+            agent_payload = {
+                "agent_key": "chat-agent",
+                "display_name": "聊天测试智能体",
+                "agent_type": "agentscope",
+                "agentscope_config": {
+                    "model_provider": "deepseek",
+                    "model_name": "deepseek-chat",
+                    "system_prompt": "你是测试助手",
+                    "runtime_config": {"max_iters": 5},
+                },
+            }
+            created = self.client.post("/api/v1/agents", json=agent_payload)
+            self.assertEqual(created.status_code, 201, created.text)
+
+            self.as_user(MEMBER_ID)
+            reply = self.client.post(
+                "/api/v1/agents/chat-agent/chat",
+                json={"message": "你好"},
+            )
+            self.assertEqual(reply.status_code, 200, reply.text)
+            self.assertEqual(reply.json()["text"], "聊天测试智能体：你好")
+            self.assertEqual(reply.json()["reply_id"], "reply-test")
+            self.assertEqual(fake_service.messages, ["你好"])
+
+            self.as_user(ADMIN_ID)
+            disabled = self.client.patch(
+                "/api/v1/agents/chat-agent/enabled",
+                json={"is_enabled": False},
+            )
+            self.assertEqual(disabled.status_code, 200, disabled.text)
+
+            self.as_user(MEMBER_ID)
+            blocked = self.client.post(
+                "/api/v1/agents/chat-agent/chat",
+                json={"message": "停用后不应调用"},
+            )
+            self.assertEqual(blocked.status_code, 409, blocked.text)
+            self.assertEqual(fake_service.messages, ["你好"])
+
+            self.as_user(ADMIN_ID)
+            deleted = self.client.delete("/api/v1/agents/chat-agent")
+            self.assertEqual(deleted.status_code, 204, deleted.text)
+        finally:
+            main.app.dependency_overrides.pop(
+                get_agent_chat_service,
+                None,
+            )
 
 
 if __name__ == "__main__":

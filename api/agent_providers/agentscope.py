@@ -5,25 +5,30 @@ from __future__ import annotations
 from agent_providers.base import (
     AgentProviderDescriptor,
     AgentProviderConfigError,
+    AgentRuntime,
     ProviderConfigBundle,
     ProviderConfigField,
     require_agentscope_config,
 )
 from agent_schemas import AgentWrite
-from models import AgentscopeAgentConfig
+from config import Settings
+from models import Agent, AgentscopeAgentConfig
 
 
 class AgentscopeProvider:
     provider_type = "agentscope"
+
+    def __init__(self, settings: Settings | None = None) -> None:
+        self._settings = settings
 
     def descriptor(self) -> AgentProviderDescriptor:
         return AgentProviderDescriptor(
             provider_type=self.provider_type,
             display_name="AgentScope",
             description="由苦作舟登记并使用 AgentScope 装配的内部智能体",
-            capabilities=["configuration"],
+            capabilities=["configuration", "chat"],
             supports_probe=False,
-            supports_runtime=False,
+            supports_runtime=True,
             fields=[
                 ProviderConfigField(
                     key="model_provider",
@@ -54,6 +59,17 @@ class AgentscopeProvider:
 
     def validate_config(self, body: AgentWrite) -> None:
         require_agentscope_config(body)
+        config = body.agentscope_config
+        if config is None:
+            return
+        if (config.model_provider or "").lower() != "deepseek":
+            raise AgentProviderConfigError(
+                f"暂不支持模型供应商：{config.model_provider}"
+            )
+        if not config.model_name:
+            raise AgentProviderConfigError(
+                "AgentScope 智能体必须提供模型名称"
+            )
 
     def build_config(self, body: AgentWrite) -> ProviderConfigBundle:
         self.validate_config(body)
@@ -74,10 +90,12 @@ class AgentscopeProvider:
 
         await unsupported_probe(body)
 
-    async def build_runtime(self, agent: object) -> object:
-        from agent_providers.base import unsupported_runtime
+    async def build_runtime(self, agent: Agent) -> AgentRuntime:
+        from agent_providers.agentscope_runtime import (
+            build_agentscope_runtime,
+        )
 
-        return await unsupported_runtime(agent)
+        return await build_agentscope_runtime(agent, self._settings)
 
     async def close(self) -> None:
         return None

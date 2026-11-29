@@ -3,20 +3,27 @@
 from __future__ import annotations
 
 import unittest
+from types import SimpleNamespace
 
 from agent_providers.agentscope import AgentscopeProvider
+from agent_providers.agentscope_runtime import AgentScopeRuntime
 from agent_providers.base import (
+    AgentModelConfigurationError,
     AgentProbeNotSupportedError,
     AgentProviderConfigError,
+    AgentRuntimeNotSupportedError,
     DuplicateAgentProviderError,
     UnknownAgentProviderError,
 )
 from agent_providers.registry import get_agent_provider_registry
+from agent_chat_service import AgentChatService
 from agent_schemas import (
     AgentscopeConfigInput,
     AgentWrite,
     ExternalAgentConfigInput,
 )
+from config import Settings
+from models import Agent, AgentscopeAgentConfig
 
 
 def agentscope_body(**overrides) -> AgentWrite:
@@ -78,11 +85,17 @@ class AgentProviderRegistryTest(unittest.TestCase):
             ["a2a", "agentscope", "http"],
         )
         for descriptor in descriptors:
-            self.assertEqual(descriptor.capabilities, ["configuration"])
             self.assertFalse(descriptor.supports_probe)
-            self.assertFalse(descriptor.supports_runtime)
             field_keys = [field.key for field in descriptor.fields]
             self.assertEqual(len(field_keys), len(set(field_keys)))
+        by_type = {item.provider_type: item for item in descriptors}
+        self.assertTrue(by_type["agentscope"].supports_runtime)
+        self.assertEqual(
+            by_type["agentscope"].capabilities,
+            ["configuration", "chat"],
+        )
+        self.assertFalse(by_type["http"].supports_runtime)
+        self.assertFalse(by_type["a2a"].supports_runtime)
 
     def test_duplicate_provider_is_rejected(self) -> None:
         from agent_providers.registry import AgentProviderRegistry
@@ -142,6 +155,59 @@ class AgentProviderSkeletonTest(unittest.IsolatedAsyncioTestCase):
         provider = get_agent_provider_registry().get("http")
         with self.assertRaises(AgentProbeNotSupportedError):
             await provider.probe(http_body())
+
+    async def test_agentscope_requires_model_key(self) -> None:
+        agent = Agent(
+            agent_key="test-agent",
+            display_name="测试智能体",
+            agent_type="agentscope",
+            agentscope_config=AgentscopeAgentConfig(
+                model_provider="deepseek",
+                model_name="deepseek-chat",
+                system_prompt="你是测试助手",
+                runtime_config={},
+            ),
+        )
+        provider = AgentscopeProvider(
+            Settings(deepseek_api_key=None, _env_file=None)
+        )
+        with self.assertRaises(AgentModelConfigurationError):
+            await provider.build_runtime(agent)
+
+    async def test_runtime_adapter_returns_text_and_closes_client(self) -> None:
+        class FakeClient:
+            closed = False
+
+            async def close(self) -> None:
+                self.closed = True
+
+        class FakeScopeAgent:
+            def __init__(self) -> None:
+                self.model = SimpleNamespace(client=FakeClient())
+
+            async def reply(self, _):
+                return SimpleNamespace(
+                    id="reply-1",
+                    get_text_content=lambda: "真实结构回复",
+                )
+
+        scope_agent = FakeScopeAgent()
+        runtime = AgentScopeRuntime(scope_agent)
+        result = await runtime.reply("你好")
+        await runtime.close()
+
+        self.assertEqual(result.text, "真实结构回复")
+        self.assertEqual(result.reply_id, "reply-1")
+        self.assertTrue(scope_agent.model.client.closed)
+
+    async def test_unsupported_provider_runtime_fails_closed(self) -> None:
+        agent = Agent(
+            agent_key="test-http",
+            display_name="HTTP 智能体",
+            agent_type="http",
+        )
+        with self.assertRaises(AgentRuntimeNotSupportedError):
+            await AgentChatService().chat(agent, "你好")
 
 
 if __name__ == "__main__":

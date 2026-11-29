@@ -13,6 +13,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from agent_api import router as agent_router
+from agent_chat_api import router as agent_chat_router
 from auth import get_current_user_id
 from config import get_settings
 from database import close_connections
@@ -51,6 +52,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.include_router(agent_router)
+app.include_router(agent_chat_router)
 app.include_router(mcp_router)
 app.include_router(skill_router)
 

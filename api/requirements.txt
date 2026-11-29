@@ -10,3 +10,4 @@ alembic>=1.14.0,<2.0.0
 aiomysql>=0.2.0
 cryptography>=44.0.0
 redis>=5.2.0
+agentscope==2.0.2

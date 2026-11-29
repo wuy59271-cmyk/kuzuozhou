@@ -6,6 +6,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import SecretStr
 from sqlalchemy.engine import URL
 
 
@@ -26,6 +27,10 @@ class Settings(BaseSettings):
     redis_url: str = "redis://127.0.0.1:6379/0"
     redis_socket_timeout_seconds: float = 2.0
     health_check_timeout_seconds: float = 2.0
+
+    deepseek_api_key: SecretStr | None = None
+    deepseek_base_url: str = "https://api.deepseek.com"
+    agent_chat_timeout_seconds: float = 120.0
 
     model_config = SettingsConfigDict(
         env_file=Path(__file__).with_name(".env"),
