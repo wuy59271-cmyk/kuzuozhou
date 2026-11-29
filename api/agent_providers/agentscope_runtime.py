@@ -10,6 +10,7 @@ from agent_providers.base import (
     AgentChatResult,
     AgentModelConfigurationError,
     AgentProviderConfigError,
+    AgentStreamEvent,
 )
 from config import Settings, get_settings
 from models import Agent
@@ -32,6 +33,49 @@ class AgentScopeRuntime:
             text=text,
             reply_id=getattr(result, "id", None),
         )
+
+    async def reply_stream(self, message: str):
+        from agentscope.event import (
+            ReplyEndEvent,
+            ReplyStartEvent,
+            TextBlockDeltaEvent,
+        )
+        from agentscope.message import UserMsg
+
+        async for event in self._agent.reply_stream(
+            UserMsg(name="user", content=message)
+        ):
+            if isinstance(event, ReplyStartEvent):
+                yield AgentStreamEvent(
+                    event_type="start",
+                    data={
+                        "reply_id": event.reply_id,
+                        "name": event.name,
+                    },
+                )
+            elif isinstance(event, TextBlockDeltaEvent):
+                yield AgentStreamEvent(
+                    event_type="text_delta",
+                    data={
+                        "reply_id": event.reply_id,
+                        "delta": event.delta,
+                    },
+                )
+            elif isinstance(event, ReplyEndEvent):
+                finished_reason = getattr(
+                    event,
+                    "finished_reason",
+                    "completed",
+                )
+                yield AgentStreamEvent(
+                    event_type="done",
+                    data={
+                        "reply_id": event.reply_id,
+                        "finished_reason": str(
+                            getattr(finished_reason, "value", finished_reason)
+                        ),
+                    },
+                )
 
     async def close(self) -> None:
         model = getattr(self._agent, "model", None)
@@ -88,7 +132,7 @@ async def build_agentscope_runtime(
             base_url=settings.deepseek_base_url,
         ),
         model=config.model_name,
-        stream=False,
+        stream=True,
         client_kwargs={"timeout": settings.agent_chat_timeout_seconds},
     )
     runtime_agent = ScopeAgent(

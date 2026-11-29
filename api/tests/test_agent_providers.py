@@ -200,6 +200,43 @@ class AgentProviderSkeletonTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.reply_id, "reply-1")
         self.assertTrue(scope_agent.model.client.closed)
 
+    async def test_runtime_adapter_streams_text_events(self) -> None:
+        from agentscope.event import (
+            ReplyEndEvent,
+            ReplyStartEvent,
+            TextBlockDeltaEvent,
+        )
+
+        class FakeScopeAgent:
+            async def reply_stream(self, _):
+                yield ReplyStartEvent(
+                    session_id="session-1",
+                    reply_id="reply-1",
+                    name="测试智能体",
+                )
+                yield TextBlockDeltaEvent(
+                    reply_id="reply-1",
+                    block_id="block-1",
+                    delta="舟师",
+                )
+                yield TextBlockDeltaEvent(
+                    reply_id="reply-1",
+                    block_id="block-1",
+                    delta="已连接",
+                )
+                yield ReplyEndEvent(
+                    session_id="session-1",
+                    reply_id="reply-1",
+                )
+
+        runtime = AgentScopeRuntime(FakeScopeAgent())
+        events = [event async for event in runtime.reply_stream("你好")]
+        self.assertEqual(
+            [event.event_type for event in events],
+            ["start", "text_delta", "text_delta", "done"],
+        )
+        self.assertEqual(events[1].data["delta"], "舟师")
+
     async def test_unsupported_provider_runtime_fails_closed(self) -> None:
         agent = Agent(
             agent_key="test-http",

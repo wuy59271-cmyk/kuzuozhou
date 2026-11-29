@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from collections.abc import AsyncIterator
 from typing import Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -45,8 +46,16 @@ class AgentChatResult:
     reply_id: str | None = None
 
 
+@dataclass(frozen=True)
+class AgentStreamEvent:
+    event_type: str
+    data: dict[str, Any]
+
+
 class AgentRuntime(Protocol):
     async def reply(self, message: str) -> AgentChatResult: ...
+
+    def reply_stream(self, message: str) -> AsyncIterator[AgentStreamEvent]: ...
 
     async def close(self) -> None: ...
 

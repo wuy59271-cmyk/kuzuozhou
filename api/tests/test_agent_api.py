@@ -440,6 +440,76 @@ class AgentApiTest(unittest.TestCase):
         member = self.client.get("/api/v1/system/config-status")
         self.assertEqual(member.status_code, 403, member.text)
 
+    def test_agent_stream_route_returns_sse_events(self) -> None:
+        from agent_providers.base import AgentStreamEvent
+
+        class FakeRuntime:
+            def __init__(self) -> None:
+                self.closed = False
+
+            async def reply_stream(self, message: str):
+                yield AgentStreamEvent(
+                    event_type="start",
+                    data={"reply_id": "stream-reply"},
+                )
+                yield AgentStreamEvent(
+                    event_type="text_delta",
+                    data={"reply_id": "stream-reply", "delta": message},
+                )
+                yield AgentStreamEvent(
+                    event_type="done",
+                    data={"reply_id": "stream-reply"},
+                )
+
+            async def close(self) -> None:
+                self.closed = True
+
+        fake_runtime = FakeRuntime()
+
+        class FakeChatService:
+            async def open_runtime(self, agent):
+                return fake_runtime
+
+        main.app.dependency_overrides[get_agent_chat_service] = (
+            lambda: FakeChatService()
+        )
+        try:
+            self.as_user(ADMIN_ID)
+            payload = {
+                "agent_key": "stream-agent",
+                "display_name": "流式测试智能体",
+                "agent_type": "agentscope",
+                "agentscope_config": {
+                    "model_provider": "deepseek",
+                    "model_name": "deepseek-chat",
+                    "system_prompt": "你是测试助手",
+                    "runtime_config": {},
+                },
+            }
+            created = self.client.post("/api/v1/agents", json=payload)
+            self.assertEqual(created.status_code, 201, created.text)
+
+            with self.client.stream(
+                "POST",
+                "/api/v1/agents/stream-agent/chat/stream",
+                json={"message": "流式回复"},
+            ) as response:
+                self.assertEqual(response.status_code, 200)
+                body = "".join(response.iter_text())
+            self.assertIn("event: start", body)
+            self.assertIn("event: text_delta", body)
+            self.assertIn('"delta": "流式回复"', body)
+            self.assertIn("event: done", body)
+            self.assertTrue(fake_runtime.closed)
+
+            deleted = self.client.delete("/api/v1/agents/stream-agent")
+            self.assertEqual(deleted.status_code, 204, deleted.text)
+        finally:
+            main.app.dependency_overrides.pop(
+                get_agent_chat_service,
+                None,
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

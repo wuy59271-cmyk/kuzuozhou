@@ -84,6 +84,7 @@ AGENT_CHAT_TIMEOUT_SECONDS=120
 - 健康检查：<http://127.0.0.1:8080/health>
 - 智能体列表：`GET /api/v1/agents`
 - 智能体聊天：`POST /api/v1/agents/{agent_key}/chat`
+- 舟师流式聊天：`POST /api/v1/agents/{agent_key}/chat/stream`
 - MCP 配置：`/api/v1/mcp-servers`
 - Skill 配置：`/api/v1/skills`
 - 目录：<http://127.0.0.1:8080/api/v1/catalog>

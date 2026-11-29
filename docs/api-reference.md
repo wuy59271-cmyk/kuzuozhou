@@ -123,7 +123,22 @@ Provider Descriptor 返回稳定 Provider 类型、展示名称、声明能力�
 - `502`：模型调用失败
 - `503`：缺少模型密钥
 
-当前只支持单轮对话；SSE 流式输出和多轮会话尚未实现。
+当前支持单轮非流式和单轮流式对话；多轮会话尚未实现。
+
+### POST `/api/v1/agents/{agent_key}/chat/stream`
+
+使用 Server-Sent Events 返回流式文本。管理员和成员均可运行已启用智能体。
+
+事件类型：
+
+| `event` | 数据 | 说明 |
+|---|---|---|
+| `start` | `reply_id`, `name` | 开始回复 |
+| `text_delta` | `reply_id`, `delta` | 增量文本 |
+| `done` | `reply_id`, `finished_reason` | 回复结束 |
+| `error` | `message` | 流开始后的模型错误 |
+
+响应头包含 `Cache-Control: no-cache` 和 `X-Accel-Buffering: no`。当前仍为单轮对话。
 
 ---
 
