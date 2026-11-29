@@ -12,8 +12,11 @@
   "redis_socket_timeout_seconds": 2.0,
   "health_check_timeout_seconds": 2.0,
   "supabase_url": "https://YOUR_PROJECT_REF.supabase.co",
+  "supabase_connect_ip": null,
   "supabase_service_role_key": "change-me",
   "deepseek_api_key": "change-me",
   "deepseek_base_url": "https://api.deepseek.com",
-  "agent_chat_timeout_seconds": 120.0
+  "agent_chat_timeout_seconds": 120.0,
+  "agent_runtime_idle_ttl_seconds": 1800,
+  "agent_runtime_sweep_interval_seconds": 300
 }

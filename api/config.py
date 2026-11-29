@@ -55,10 +55,13 @@ class Settings(BaseSettings):
     health_check_timeout_seconds: float = 2.0
 
     supabase_url: str = ""
+    supabase_connect_ip: str | None = None
     supabase_service_role_key: SecretStr | None = None
     deepseek_api_key: SecretStr | None = None
     deepseek_base_url: str = "https://api.deepseek.com"
     agent_chat_timeout_seconds: float = 120.0
+    agent_runtime_idle_ttl_seconds: int = 1800
+    agent_runtime_sweep_interval_seconds: int = 300
 
     model_config = SettingsConfigDict(
         env_file=ENV_FILE,

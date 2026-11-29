@@ -8,6 +8,7 @@ from pydantic import SecretStr
 
 from agent_providers.base import (
     AgentChatResult,
+    AgentHistoryMessage,
     AgentModelConfigurationError,
     AgentProviderConfigError,
     AgentStreamEvent,
@@ -33,6 +34,21 @@ class AgentScopeRuntime:
             text=text,
             reply_id=getattr(result, "id", None),
         )
+
+    async def observe(self, history: list[AgentHistoryMessage]) -> None:
+        if not history:
+            return
+        from agentscope.message import AssistantMsg, UserMsg
+
+        messages = [
+            (
+                UserMsg(name="user", content=item.content)
+                if item.role == "user"
+                else AssistantMsg(name=self._agent.name, content=item.content)
+            )
+            for item in history
+        ]
+        await self._agent.observe(messages)
 
     async def reply_stream(self, message: str):
         from agentscope.event import (

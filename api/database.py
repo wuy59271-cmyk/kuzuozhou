@@ -19,6 +19,9 @@ settings = get_settings()
 REQUIRED_TABLES = (
     "platform_users",
     "agents",
+    "agent_sessions",
+    "agent_messages",
+    "agent_runs",
     "agentscope_agent_configs",
     "external_agent_configs",
     "mcp_server_configs",
@@ -79,6 +82,9 @@ async def check_mysql() -> None:
                   AND table_name IN (
                     'platform_users',
                     'agents',
+                    'agent_sessions',
+                    'agent_messages',
+                    'agent_runs',
                     'agentscope_agent_configs',
                     'external_agent_configs',
                     'mcp_server_configs',

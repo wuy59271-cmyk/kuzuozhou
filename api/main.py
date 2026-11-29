@@ -3,10 +3,8 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
-from pathlib import Path
 from typing import Any, Literal
 
-import yaml
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -14,7 +12,10 @@ from pydantic import BaseModel
 
 from agent_api import router as agent_router
 from agent_chat_api import router as agent_chat_router
+from agent_chat_api import session_router as agent_session_router
+from agent_runtime_cache import get_agent_runtime_cache
 from auth import get_current_user_id
+from catalog import REPO_ROOT, get_catalog_item, load_catalog
 from config import get_nacos_settings_manager, get_settings
 from config_api import router as config_router
 from database import close_connections
@@ -25,19 +26,20 @@ from skill_api import router as skill_router
 
 settings = get_settings()
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
-TRACKS_PATH = REPO_ROOT / "library" / "tracks.yaml"
 READING_TABS = ("en", "cn", "guide")
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     nacos_manager = get_nacos_settings_manager()
+    runtime_cache = get_agent_runtime_cache()
     try:
         if nacos_manager is not None:
             await nacos_manager.start()
+        await runtime_cache.start()
         yield
     finally:
+        await runtime_cache.close_all()
         if nacos_manager is not None:
             await nacos_manager.stop()
         await close_connections()
@@ -61,35 +63,17 @@ app.add_middleware(
 )
 app.include_router(agent_router)
 app.include_router(agent_chat_router)
+app.include_router(agent_session_router)
 app.include_router(config_router)
 app.include_router(mcp_router)
 app.include_router(skill_router)
 
-_catalog_cache: dict[str, Any] | None = None
-_item_index: dict[str, dict[str, Any]] | None = None
-
-
 def _load_catalog() -> dict[str, Any]:
-    global _catalog_cache, _item_index
-    if _catalog_cache is not None:
-        return _catalog_cache
-    if not TRACKS_PATH.is_file():
-        raise RuntimeError(f"tracks.yaml not found: {TRACKS_PATH}")
-    raw = yaml.safe_load(TRACKS_PATH.read_text(encoding="utf-8"))
-    _catalog_cache = raw
-    _item_index = {}
-    for track in raw.get("tracks", []):
-        for item in track.get("items") or []:
-            iid = item.get("item_id")
-            if iid:
-                _item_index[iid] = item
-    return _catalog_cache
+    return load_catalog()
 
 
 def _get_item(item_id: str) -> dict[str, Any]:
-    _load_catalog()
-    assert _item_index is not None
-    item = _item_index.get(item_id)
+    item = get_catalog_item(item_id)
     if not item:
         raise HTTPException(status_code=404, detail=f"Unknown item_id: {item_id}")
     return item

@@ -131,6 +131,10 @@ class Agent(TimestampMixin, Base):
         back_populates="agents",
         lazy="selectin",
     )
+    sessions: Mapped[list[AgentSession]] = relationship(
+        back_populates="agent",
+        cascade="all, delete-orphan",
+    )
 
     __table_args__ = (
         Index("ix_agents_enabled", "is_enabled"),
@@ -183,6 +187,103 @@ class ExternalAgentConfig(TimestampMixin, Base):
     __table_args__ = (
         Index("ix_external_agent_configs_protocol", "protocol"),
     )
+
+
+class AgentSession(TimestampMixin, Base):
+    __tablename__ = "agent_sessions"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    user_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    agent_id: Mapped[int] = mapped_column(
+        Integer,
+        ForeignKey("agents.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    title: Mapped[str] = mapped_column(
+        String(200),
+        default="新对话",
+        nullable=False,
+    )
+    current_item_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
+
+    agent: Mapped[Agent] = relationship(back_populates="sessions")
+    messages: Mapped[list[AgentMessage]] = relationship(
+        back_populates="session",
+        cascade="all, delete-orphan",
+        order_by="AgentMessage.id",
+    )
+    runs: Mapped[list[AgentRun]] = relationship(
+        back_populates="session",
+        cascade="all, delete-orphan",
+    )
+
+    __table_args__ = (
+        Index("ix_agent_sessions_user_agent", "user_id", "agent_id"),
+    )
+
+
+class AgentMessage(Base):
+    __tablename__ = "agent_messages"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    session_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("agent_sessions.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    run_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    role: Mapped[str] = mapped_column(String(16), nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    reply_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=utc_now,
+        nullable=False,
+    )
+
+    session: Mapped[AgentSession] = relationship(back_populates="messages")
+
+
+class AgentRun(Base):
+    __tablename__ = "agent_runs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    session_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("agent_sessions.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    agent_id: Mapped[int] = mapped_column(
+        Integer,
+        ForeignKey("agents.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    user_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    status: Mapped[str] = mapped_column(
+        String(16),
+        default="running",
+        nullable=False,
+        index=True,
+    )
+    model_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    started_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=utc_now,
+        nullable=False,
+    )
+    finished_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    input_tokens: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    output_tokens: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+
+    session: Mapped[AgentSession] = relationship(back_populates="runs")
 
 
 class McpServerConfig(TimestampMixin, Base):

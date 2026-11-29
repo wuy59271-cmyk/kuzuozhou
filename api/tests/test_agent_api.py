@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import unittest
+from contextlib import asynccontextmanager
 
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, delete
@@ -11,10 +12,10 @@ from sqlalchemy.orm import Session
 
 import main
 from agent_chat_service import get_agent_chat_service
-from agent_providers.base import AgentChatResult
+from agent_providers.base import AgentChatResult, AgentHistoryMessage
 from auth import get_current_user_id
 from config import get_settings
-from models import Agent, PlatformUser
+from models import Agent, AgentMessage, AgentRun, PlatformUser
 
 ADMIN_ID = "11111111-1111-1111-1111-111111111111"
 MEMBER_ID = "22222222-2222-2222-2222-222222222222"
@@ -369,7 +370,16 @@ class AgentApiTest(unittest.TestCase):
             def __init__(self) -> None:
                 self.messages: list[str] = []
 
-            async def chat(self, agent, message: str) -> AgentChatResult:
+            async def chat(
+                self,
+                agent,
+                message: str,
+                *,
+                user_id: str,
+                session_id: str,
+                history: list[AgentHistoryMessage],
+            ) -> AgentChatResult:
+                del user_id, session_id, history
                 self.messages.append(message)
                 return AgentChatResult(
                     text=f"{agent.display_name}：{message}",
@@ -404,6 +414,8 @@ class AgentApiTest(unittest.TestCase):
             self.assertEqual(reply.status_code, 200, reply.text)
             self.assertEqual(reply.json()["text"], "聊天测试智能体：你好")
             self.assertEqual(reply.json()["reply_id"], "reply-test")
+            self.assertTrue(reply.json()["session_id"])
+            self.assertTrue(reply.json()["run_id"])
             self.assertEqual(fake_service.messages, ["你好"])
 
             self.as_user(ADMIN_ID)
@@ -446,6 +458,13 @@ class AgentApiTest(unittest.TestCase):
         class FakeRuntime:
             def __init__(self) -> None:
                 self.closed = False
+                self.observed: list[AgentHistoryMessage] = []
+
+            async def observe(
+                self,
+                history: list[AgentHistoryMessage],
+            ) -> None:
+                self.observed.extend(history)
 
             async def reply_stream(self, message: str):
                 yield AgentStreamEvent(
@@ -467,8 +486,27 @@ class AgentApiTest(unittest.TestCase):
         fake_runtime = FakeRuntime()
 
         class FakeChatService:
-            async def open_runtime(self, agent):
+            async def prepare_runtime(
+                self,
+                agent,
+                *,
+                user_id: str,
+                session_id: str,
+                history: list[AgentHistoryMessage],
+            ):
+                del agent, user_id, session_id, history
                 return fake_runtime
+
+            @asynccontextmanager
+            async def session_guard(
+                self,
+                agent,
+                *,
+                user_id: str,
+                session_id: str,
+            ):
+                del agent, user_id, session_id
+                yield
 
         main.app.dependency_overrides[get_agent_chat_service] = (
             lambda: FakeChatService()
@@ -496,13 +534,264 @@ class AgentApiTest(unittest.TestCase):
             ) as response:
                 self.assertEqual(response.status_code, 200)
                 body = "".join(response.iter_text())
+            self.assertIn("event: session", body)
+            self.assertIn('"session_id":', body)
+            self.assertIn('"run_id":', body)
             self.assertIn("event: start", body)
             self.assertIn("event: text_delta", body)
             self.assertIn('"delta": "流式回复"', body)
             self.assertIn("event: done", body)
-            self.assertTrue(fake_runtime.closed)
+            self.assertFalse(fake_runtime.closed)
+
+            with Session(self.engine) as db:
+                run = (
+                    db.query(AgentRun)
+                    .filter(AgentRun.user_id == ADMIN_ID)
+                    .order_by(AgentRun.started_at.desc())
+                    .first()
+                )
+                self.assertIsNotNone(run)
+                assert run is not None
+                self.assertEqual(run.status, "completed")
+                messages = (
+                    db.query(AgentMessage)
+                    .filter(AgentMessage.session_id == run.session_id)
+                    .order_by(AgentMessage.id)
+                    .all()
+                )
+                self.assertEqual(
+                    [message.role for message in messages],
+                    ["user", "assistant"],
+                )
+                self.assertEqual(messages[1].content, "流式回复")
 
             deleted = self.client.delete("/api/v1/agents/stream-agent")
+            self.assertEqual(deleted.status_code, 204, deleted.text)
+        finally:
+            main.app.dependency_overrides.pop(
+                get_agent_chat_service,
+                None,
+            )
+
+    def test_agent_chat_sessions_persist_and_isolate_history(self) -> None:
+        class FakeChatService:
+            def __init__(self) -> None:
+                self.calls: list[dict] = []
+
+            async def chat(
+                self,
+                agent,
+                message: str,
+                *,
+                user_id: str,
+                session_id: str,
+                history: list[AgentHistoryMessage],
+            ) -> AgentChatResult:
+                self.calls.append(
+                    {
+                        "agent": agent.agent_key,
+                        "message": message,
+                        "user_id": user_id,
+                        "session_id": session_id,
+                        "history": history,
+                    }
+                )
+                return AgentChatResult(
+                    text=f"第 {len(self.calls)} 次回复",
+                    reply_id=f"session-reply-{len(self.calls)}",
+                )
+
+        fake_service = FakeChatService()
+        main.app.dependency_overrides[get_agent_chat_service] = (
+            lambda: fake_service
+        )
+        try:
+            self.as_user(ADMIN_ID)
+            payload = {
+                "agent_key": "session-agent",
+                "display_name": "会话测试智能体",
+                "agent_type": "agentscope",
+                "agentscope_config": {
+                    "model_provider": "deepseek",
+                    "model_name": "deepseek-chat",
+                    "system_prompt": "你是测试助手",
+                    "runtime_config": {},
+                },
+            }
+            created = self.client.post("/api/v1/agents", json=payload)
+            self.assertEqual(created.status_code, 201, created.text)
+
+            self.as_user(MEMBER_ID)
+            first = self.client.post(
+                "/api/v1/agents/session-agent/chat",
+                json={
+                    "message": "SVM 的核心思想是什么？",
+                    "reading_context": {
+                        "item_id": "ml-001-svm-1995",
+                        "selected_text": "支持向量机寻找最大间隔超平面。",
+                    },
+                },
+            )
+            self.assertEqual(first.status_code, 200, first.text)
+            session_id = first.json()["session_id"]
+            self.assertIn("当前阅读材料：", fake_service.calls[0]["message"])
+            self.assertIn(
+                "支持向量机寻找最大间隔超平面。",
+                fake_service.calls[0]["message"],
+            )
+            self.assertEqual(fake_service.calls[0]["history"], [])
+
+            second = self.client.post(
+                "/api/v1/agents/session-agent/chat",
+                json={
+                    "message": "它和逻辑回归有什么区别？",
+                    "session_id": session_id,
+                },
+            )
+            self.assertEqual(second.status_code, 200, second.text)
+            self.assertEqual(second.json()["session_id"], session_id)
+            self.assertEqual(
+                fake_service.calls[1]["history"],
+                [
+                    AgentHistoryMessage(
+                        role="user",
+                        content="SVM 的核心思想是什么？",
+                    ),
+                    AgentHistoryMessage(
+                        role="assistant",
+                        content="第 1 次回复",
+                    ),
+                ],
+            )
+
+            fresh = self.client.post(
+                "/api/v1/agents/session-agent/chat",
+                json={"message": "开始一个新问题"},
+            )
+            self.assertEqual(fresh.status_code, 200, fresh.text)
+            self.assertNotEqual(fresh.json()["session_id"], session_id)
+            self.assertEqual(fake_service.calls[2]["history"], [])
+
+            sessions = self.client.get(
+                "/api/v1/agent-sessions",
+                params={"agent_key": "session-agent"},
+            )
+            self.assertEqual(sessions.status_code, 200, sessions.text)
+            self.assertEqual(len(sessions.json()), 2)
+            self.assertEqual(
+                {item["id"] for item in sessions.json()},
+                {session_id, fresh.json()["session_id"]},
+            )
+
+            restored = self.client.get(
+                f"/api/v1/agent-sessions/{session_id}/messages"
+            )
+            self.assertEqual(restored.status_code, 200, restored.text)
+            self.assertEqual(
+                [item["content"] for item in restored.json()["messages"]],
+                [
+                    "SVM 的核心思想是什么？",
+                    "第 1 次回复",
+                    "它和逻辑回归有什么区别？",
+                    "第 2 次回复",
+                ],
+            )
+            self.assertEqual(
+                restored.json()["session"]["current_item_id"],
+                "ml-001-svm-1995",
+            )
+
+            self.as_user(ADMIN_ID)
+            forbidden = self.client.get(
+                f"/api/v1/agent-sessions/{session_id}/messages"
+            )
+            self.assertEqual(forbidden.status_code, 404, forbidden.text)
+
+            self.as_user(MEMBER_ID)
+            invalid_context = self.client.post(
+                "/api/v1/agents/session-agent/chat",
+                json={
+                    "message": "不存在的材料",
+                    "reading_context": {"item_id": "not-found"},
+                },
+            )
+            self.assertEqual(invalid_context.status_code, 422)
+
+            with Session(self.engine) as db:
+                runs = (
+                    db.query(AgentRun)
+                    .filter(AgentRun.user_id == MEMBER_ID)
+                    .all()
+                )
+                self.assertEqual(len(runs), 3)
+                self.assertTrue(
+                    all(run.status == "completed" for run in runs)
+                )
+
+            self.as_user(ADMIN_ID)
+            deleted = self.client.delete("/api/v1/agents/session-agent")
+            self.assertEqual(deleted.status_code, 204, deleted.text)
+        finally:
+            main.app.dependency_overrides.pop(
+                get_agent_chat_service,
+                None,
+            )
+
+    def test_agent_chat_failure_marks_run_failed(self) -> None:
+        class FailingChatService:
+            async def chat(
+                self,
+                agent,
+                message: str,
+                *,
+                user_id: str,
+                session_id: str,
+                history: list[AgentHistoryMessage],
+            ) -> AgentChatResult:
+                del agent, message, user_id, session_id, history
+                raise RuntimeError("provider unavailable")
+
+        main.app.dependency_overrides[get_agent_chat_service] = (
+            lambda: FailingChatService()
+        )
+        try:
+            self.as_user(ADMIN_ID)
+            payload = {
+                "agent_key": "failing-agent",
+                "display_name": "失败测试智能体",
+                "agent_type": "agentscope",
+                "agentscope_config": {
+                    "model_provider": "deepseek",
+                    "model_name": "deepseek-chat",
+                    "system_prompt": "你是测试助手",
+                    "runtime_config": {},
+                },
+            }
+            created = self.client.post("/api/v1/agents", json=payload)
+            self.assertEqual(created.status_code, 201, created.text)
+
+            self.as_user(MEMBER_ID)
+            failed = self.client.post(
+                "/api/v1/agents/failing-agent/chat",
+                json={"message": "这轮会失败"},
+            )
+            self.assertEqual(failed.status_code, 502, failed.text)
+
+            with Session(self.engine) as db:
+                run = (
+                    db.query(AgentRun)
+                    .filter(AgentRun.user_id == MEMBER_ID)
+                    .order_by(AgentRun.started_at.desc())
+                    .first()
+                )
+                self.assertIsNotNone(run)
+                assert run is not None
+                self.assertEqual(run.status, "failed")
+                self.assertEqual(run.error, "RuntimeError")
+                self.assertIsNotNone(run.finished_at)
+
+            self.as_user(ADMIN_ID)
+            deleted = self.client.delete("/api/v1/agents/failing-agent")
             self.assertEqual(deleted.status_code, 204, deleted.text)
         finally:
             main.app.dependency_overrides.pop(

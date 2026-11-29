@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from collections.abc import AsyncIterator
-from typing import Literal, Protocol
+from typing import Any, Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -47,12 +47,20 @@ class AgentChatResult:
 
 
 @dataclass(frozen=True)
+class AgentHistoryMessage:
+    role: Literal["user", "assistant"]
+    content: str
+
+
+@dataclass(frozen=True)
 class AgentStreamEvent:
     event_type: str
     data: dict[str, Any]
 
 
 class AgentRuntime(Protocol):
+    async def observe(self, history: list[AgentHistoryMessage]) -> None: ...
+
     async def reply(self, message: str) -> AgentChatResult: ...
 
     def reply_stream(self, message: str) -> AsyncIterator[AgentStreamEvent]: ...

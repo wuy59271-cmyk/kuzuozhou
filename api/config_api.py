@@ -37,6 +37,12 @@ async def config_status(
         ),
         "app_version": settings.app_version,
         "agent_chat_timeout_seconds": settings.agent_chat_timeout_seconds,
+        "agent_runtime_idle_ttl_seconds": (
+            settings.agent_runtime_idle_ttl_seconds
+        ),
+        "agent_runtime_sweep_interval_seconds": (
+            settings.agent_runtime_sweep_interval_seconds
+        ),
         "deepseek_base_url": settings.deepseek_base_url,
         "deepseek_key_configured": isinstance(
             settings.deepseek_api_key,

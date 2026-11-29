@@ -2,24 +2,23 @@
 
 from __future__ import annotations
 
-import logging
 from collections.abc import AsyncIterator
 from functools import lru_cache
 
 from agent_providers import get_agent_provider_registry
 from agent_providers.base import (
     AgentChatResult,
+    AgentHistoryMessage,
     AgentRuntime,
     AgentRuntimeNotSupportedError,
     AgentStreamEvent,
 )
+from agent_runtime_cache import get_agent_runtime_cache
 from models import Agent
-
-logger = logging.getLogger(__name__)
 
 
 class AgentChatService:
-    async def open_runtime(self, agent: Agent) -> AgentRuntime:
+    async def _create_runtime(self, agent: Agent) -> AgentRuntime:
         provider = get_agent_provider_registry().get(agent.agent_type)
         if not provider.descriptor().supports_runtime:
             raise AgentRuntimeNotSupportedError(
@@ -27,40 +26,77 @@ class AgentChatService:
             )
         return await provider.build_runtime(agent)
 
+    async def prepare_runtime(
+        self,
+        agent: Agent,
+        *,
+        user_id: str,
+        session_id: str,
+        history: list[AgentHistoryMessage],
+    ) -> AgentRuntime:
+        cache = get_agent_runtime_cache()
+        return await cache.ensure(
+            cache.key(user_id, agent.id, session_id),
+            lambda: self._create_runtime(agent),
+            history,
+        )
+
+    def session_guard(
+        self,
+        agent: Agent,
+        *,
+        user_id: str,
+        session_id: str,
+    ):
+        cache = get_agent_runtime_cache()
+        return cache.session_guard(
+            cache.key(user_id, agent.id, session_id)
+        )
+
     async def chat(
         self,
         agent: Agent,
         message: str,
+        *,
+        user_id: str,
+        session_id: str,
+        history: list[AgentHistoryMessage],
     ) -> AgentChatResult:
-        runtime = await self.open_runtime(agent)
-        try:
+        runtime = await self.prepare_runtime(
+            agent,
+            user_id=user_id,
+            session_id=session_id,
+            history=history,
+        )
+        async with self.session_guard(
+            agent,
+            user_id=user_id,
+            session_id=session_id,
+        ):
             return await runtime.reply(message)
-        finally:
-            try:
-                await runtime.close()
-            except Exception:
-                logger.exception(
-                    "Agent runtime close failed: agent=%s",
-                    agent.agent_key,
-                )
 
     async def stream_chat(
         self,
         agent: Agent,
         message: str,
+        *,
+        user_id: str,
+        session_id: str,
+        history: list[AgentHistoryMessage],
     ) -> AsyncIterator[AgentStreamEvent]:
-        runtime = await self.open_runtime(agent)
-        try:
+        runtime = await self.prepare_runtime(
+            agent,
+            user_id=user_id,
+            session_id=session_id,
+            history=history,
+        )
+        async with self.session_guard(
+            agent,
+            user_id=user_id,
+            session_id=session_id,
+        ):
             async for event in runtime.reply_stream(message):
                 yield event
-        finally:
-            try:
-                await runtime.close()
-            except Exception:
-                logger.exception(
-                    "Agent stream runtime close failed: agent=%s",
-                    agent.agent_key,
-                )
 
 
 @lru_cache

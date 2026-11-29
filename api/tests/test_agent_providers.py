@@ -244,7 +244,13 @@ class AgentProviderSkeletonTest(unittest.IsolatedAsyncioTestCase):
             agent_type="http",
         )
         with self.assertRaises(AgentRuntimeNotSupportedError):
-            await AgentChatService().chat(agent, "你好")
+            await AgentChatService().chat(
+                agent,
+                "你好",
+                user_id="test-user",
+                session_id="test-session",
+                history=[],
+            )
 
 
 if __name__ == "__main__":
