@@ -5,7 +5,7 @@
 | 2026-11-29 | [智能体基础设施与 CRUD](./2026-11-29-agent-foundation.md) | 管理员真实登录与后端权限通过；成员账号与完整前端待验收 |
 | 2026-11-29 | [Agent Provider 基础](./2026-11-29-agent-provider-foundation.md) | 配置层和 Registry 自动化测试通过；真实探测与运行待实现 |
 | 2026-11-29 | [MCP、Skill 与能力挂载](./2026-11-29-resource-configuration.md) | CRUD、密钥引用、权限和关联测试通过；真实调用待实现 |
-| 2026-11-29 | [AgentScope 运行时装配](./2026-11-29-agentscope-runtime.md) | 代码和自动化测试通过；缺少 DeepSeek 密钥，真实回复待验收 |
+| 2026-11-29 | [AgentScope 运行时装配](./2026-11-29-agentscope-runtime.md) | 真实 DeepSeek 回复通过，耗时 8.24 秒 |
 | 2026-11-29 | [Nacos 配置中心与热更新](./2026-11-29-nacos-configuration.md) | 配置发布、后端启动和热更新真实环境验收通过 |
 
 验收记录不得复制计划目标，只登记实际执行结果。

@@ -16,7 +16,9 @@
 | Provider 单元测试 | 随后端测试执行 | 通过 |
 | 后端集成测试 | `scripts/quality.ps1` | `13/13` 通过 |
 | 真实登录 | Supabase 密码登录 | 成功 |
-| 聊天接口边界 | `POST /agents/zhou-shi/chat` | 返回 `503`，原因是缺少 `DEEPSEEK_API_KEY` |
+| 聊天接口边界 | `POST /agents/zhou-shi/chat` | 配置 Key 前正确返回 `503` |
+| Nacos 模型配置 | Nacos 写入 DeepSeek Key | 运行中服务热更新识别，无需重启 |
+| 第一条真实回复 | `POST /agents/zhou-shi/chat` | 成功，耗时 8.24 秒，回复“舟师已连接” |
 
 ## 已验证能力
 
@@ -28,14 +30,15 @@
 - API 允许管理员和成员运行已启用智能体。
 - 停用、未知、未授权和不支持运行的 Provider 失败关闭。
 - 模型客户端在请求结束后关闭。
+- DeepSeek Key 通过 Nacos 热更新后立即用于模型调用。
+- 真实回复 ID：`6f4324f5032a474cbadd0ae596c737c7`。
 
 ## 未完成
 
-- 尚未配置 `DEEPSEEK_API_KEY`，没有取得真实模型回复。
 - 尚未实现 SSE 流式输出。
 - 尚未实现多轮会话、历史记录、取消和运行台账。
 - 尚未用舟师 Skill 和阅读上下文装配运行时。
 
 ## 结论
 
-运行时骨架达到“代码已实现、自动化测试通过”；真实模型聊天仍待模型密钥后验收。
+AgentScope 运行时、Nacos 模型配置和第一条真实 DeepSeek 回复均已完成真实验收。
