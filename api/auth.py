@@ -2,26 +2,28 @@
 
 from __future__ import annotations
 
-import os
-from functools import lru_cache
-
 import httpx
 from dotenv import load_dotenv
 from fastapi import Header, HTTPException
+from pydantic import SecretStr
+
+from config import get_settings
 
 load_dotenv()
 
-SUPABASE_URL = os.getenv("SUPABASE_URL", "").rstrip("/")
-SUPABASE_SERVICE_ROLE_KEY = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "")
-
-
-@lru_cache
 def _require_config() -> tuple[str, str]:
-    if not SUPABASE_URL or not SUPABASE_SERVICE_ROLE_KEY:
+    settings = get_settings()
+    service_key = (
+        settings.supabase_service_role_key.get_secret_value()
+        if isinstance(settings.supabase_service_role_key, SecretStr)
+        else ""
+    )
+    base = settings.supabase_url.rstrip("/")
+    if not base or not service_key:
         raise RuntimeError(
-            "Set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in api/.env"
+            "Supabase URL 或秘密密钥尚未配置"
         )
-    return SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
+    return base, service_key
 
 
 async def get_current_user_id(

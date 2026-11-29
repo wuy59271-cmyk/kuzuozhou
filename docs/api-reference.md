@@ -44,6 +44,24 @@
 
 ---
 
+## GET `/api/v1/system/config-status`
+
+仅管理员可访问，用于确认当前配置来源和热更新状态，不返回秘密值。
+
+| 字段 | 说明 |
+|---|---|
+| `settings_source` | `env` 或 `nacos` |
+| `nacos_enabled` | 是否由 Nacos 管理 |
+| `nacos_namespace` | Nacos namespace |
+| `nacos_data_id` | 配置 Data ID |
+| `pending_restart` | 是否存在等待重启的配置变化 |
+| `app_version` | 当前运行版本 |
+| `agent_chat_timeout_seconds` | 当前聊天超时 |
+| `deepseek_base_url` | 当前模型 Base URL |
+| `deepseek_key_configured` | 模型 Key 是否已配置 |
+
+---
+
 ## 智能体注册 API
 
 所有接口均需 `Authorization: Bearer <Supabase access_token>`，且用户必须先登记到

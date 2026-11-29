@@ -15,7 +15,8 @@ from pydantic import BaseModel
 from agent_api import router as agent_router
 from agent_chat_api import router as agent_chat_router
 from auth import get_current_user_id
-from config import get_settings
+from config import get_nacos_settings_manager, get_settings
+from config_api import router as config_router
 from database import close_connections
 from health import HealthResponse, get_health
 from mcp_api import router as mcp_router
@@ -31,8 +32,15 @@ READING_TABS = ("en", "cn", "guide")
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    yield
-    await close_connections()
+    nacos_manager = get_nacos_settings_manager()
+    try:
+        if nacos_manager is not None:
+            await nacos_manager.start()
+        yield
+    finally:
+        if nacos_manager is not None:
+            await nacos_manager.stop()
+        await close_connections()
 
 
 app = FastAPI(
@@ -53,6 +61,7 @@ app.add_middleware(
 )
 app.include_router(agent_router)
 app.include_router(agent_chat_router)
+app.include_router(config_router)
 app.include_router(mcp_router)
 app.include_router(skill_router)
 

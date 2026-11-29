@@ -4,7 +4,7 @@ FastAPI 服务提供阅读内容、智能体配置基础设施和健康检查。
 
 ## 基础设施
 
-启动本地 MySQL 8.4 与 Redis：
+启动本地 MySQL 8.4、Redis 和 Nacos 2.4.3：
 
 ```powershell
 cd D:\Project\kuzuozhou\api
@@ -24,6 +24,18 @@ docker compose up -d
 数据库结构由 Alembic 管理，应用启动时不会自动改表。
 表职责和类型约束见 [多智能体注册模型](../docs/agent-registry-schema.md)。
 
+Nacos 保存运行配置：
+
+```text
+Namespace: kuzuozhou-dev
+Group: DEFAULT_GROUP
+Data ID: kuzuozhou-api-runtime
+Format: JSON
+```
+
+本地 `.env` 只保留 Nacos 引导信息。完整字段和热更新规则见
+[配置管理规范](../docs/standards/configuration.md)。
+
 ## 安装与启动
 
 ```powershell
@@ -34,6 +46,7 @@ pip install -r requirements.txt
 if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 .\.venv\Scripts\alembic.exe upgrade head
 .\.venv\Scripts\python.exe scripts\seed_example_agents.py
+.\.venv\Scripts\python.exe scripts\publish_runtime_settings.py
 uvicorn main:app --reload --host 127.0.0.1 --port 8080
 ```
 

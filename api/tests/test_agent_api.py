@@ -430,6 +430,16 @@ class AgentApiTest(unittest.TestCase):
                 None,
             )
 
+    def test_runtime_config_status_requires_admin(self) -> None:
+        self.as_user(ADMIN_ID)
+        admin = self.client.get("/api/v1/system/config-status")
+        self.assertEqual(admin.status_code, 200, admin.text)
+        self.assertEqual(admin.json()["settings_source"], "env")
+
+        self.as_user(MEMBER_ID)
+        member = self.client.get("/api/v1/system/config-status")
+        self.assertEqual(member.status_code, 403, member.text)
+
 
 if __name__ == "__main__":
     unittest.main()

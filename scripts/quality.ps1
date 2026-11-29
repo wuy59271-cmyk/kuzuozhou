@@ -15,6 +15,7 @@ $frontendRoot = Join-Path (Split-Path -Parent $projectRoot) "kuzuozhou-web"
 $mysqlContainer = "kuzuozhou-mysql"
 $testDatabase = "kuzuozhou_quality_test"
 $rootPassword = if ($env:MYSQL_ROOT_PASSWORD) { $env:MYSQL_ROOT_PASSWORD } else { "root" }
+$env:SETTINGS_SOURCE = "env"
 
 function Invoke-Checked {
     param(

@@ -6,6 +6,7 @@
 | 规范 | 作用 |
 |---|---|
 | [系统架构](./architecture.md) | 平台分层、职责和依赖方向 |
+| [配置管理](./configuration.md) | Env/Nacos 来源、热更新、重启项和明文密钥边界 |
 | [Agent Adapter](./agent-adapter.md) | 多智能体 Provider、Descriptor、探测和生命周期 |
 | [权限模型](./permissions.md) | Supabase 身份、管理员和成员权限 |
 | [测试与验收](./testing-and-acceptance.md) | 测试层级、能力状态和完成门槛 |

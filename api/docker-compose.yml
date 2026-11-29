@@ -39,6 +39,28 @@ services:
       timeout: 3s
       retries: 10
 
+  nacos:
+    image: nacos/nacos-server:v2.4.3
+    container_name: kuzuozhou-nacos
+    restart: unless-stopped
+    environment:
+      MODE: standalone
+      NACOS_AUTH_ENABLE: "true"
+      NACOS_AUTH_TOKEN: ${NACOS_AUTH_TOKEN:?Set NACOS_AUTH_TOKEN}
+      NACOS_AUTH_IDENTITY_KEY: ${NACOS_AUTH_IDENTITY_KEY:-serverIdentity}
+      NACOS_AUTH_IDENTITY_VALUE: ${NACOS_AUTH_IDENTITY_VALUE:?Set NACOS_AUTH_IDENTITY_VALUE}
+      JVM_XMS: 256m
+      JVM_XMX: 512m
+      JVM_XMN: 128m
+    ports:
+      - "8848:8848"
+      - "9848:9848"
+    volumes:
+      - kuzuozhou_nacos_data:/home/nacos/data
+      - kuzuozhou_nacos_logs:/home/nacos/logs
+
 volumes:
   kuzuozhou_mysql_data:
   kuzuozhou_redis_data:
+  kuzuozhou_nacos_data:
+  kuzuozhou_nacos_logs:
