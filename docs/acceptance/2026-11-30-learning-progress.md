@@ -40,6 +40,16 @@
 - kuzuozhou-web 调用这些接口并展示失败状态与课文摘要。
 - 舟师运行时没有自动写偏好的工具；学习者和舟师确认后的偏好都走 `PUT /api/v1/learning/preferences`。
 
+## 补测：阅读进度查询失败
+
+`prepare_chat` 原先把 `list_progress` 的异常收成空状态，提示写成「尚无进度记录」。现已分开：
+
+- 查询成功且没有该课记录：`阅读状态：尚无进度记录`
+- 查询失败（包括缺少 `created_at` 这类错误）：`阅读状态：读取失败，本次不能判断阅读进度`
+- `GET /api/v1/progress` 在同一错误下仍返回 502
+
+命令与上表相同，结果为 `37/37` 通过。其中 `test_progress_lookup_failure_is_not_reported_as_empty` 同时覆盖失败、空列表和已读完。
+
 ## 结论
 
 `自动化测试通过`

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from uuid import uuid4
@@ -22,6 +23,11 @@ from tutor_context import (
     render_layer1,
 )
 
+logger = logging.getLogger(__name__)
+
+READING_STATUS_EMPTY = "尚无进度记录"
+READING_STATUS_UNAVAILABLE = "读取失败，本次不能判断阅读进度"
+
 
 class ChatSessionAccessError(RuntimeError):
     pass
@@ -41,6 +47,17 @@ class PreparedChat:
 
 def _now() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def _reading_status_line(*, status: str | None, lookup_failed: bool) -> str:
+    """查询失败和确实没有记录必须用不同句子。"""
+    if lookup_failed:
+        return f"阅读状态：{READING_STATUS_UNAVAILABLE}"
+    if status == "completed":
+        return "阅读状态：已读完"
+    if status == "started":
+        return "阅读状态：阅读中"
+    return f"阅读状态：{READING_STATUS_EMPTY}"
 
 
 async def prepare_chat(
@@ -101,6 +118,7 @@ async def prepare_chat(
     ]
 
     progress_status = None
+    progress_lookup_failed = False
     if item_id:
         try:
             progress = await list_progress(user_id)
@@ -112,20 +130,20 @@ async def prepare_chat(
                 ),
                 None,
             )
-        except Exception:
-            progress_status = None
+        except Exception as exc:
+            logger.warning(
+                "阅读进度查询失败，不把它写成空记录: %s",
+                type(exc).__name__,
+            )
+            progress_lookup_failed = True
 
     context_lines: list[str] = []
     if item is not None:
         context_lines.append(f"当前阅读材料：{item.get('title', item_id)}")
         context_lines.append(
-            "阅读状态："
-            + (
-                "已读完"
-                if progress_status == "completed"
-                else "阅读中"
-                if progress_status == "started"
-                else "尚无进度记录"
+            _reading_status_line(
+                status=progress_status,
+                lookup_failed=progress_lookup_failed,
             )
         )
     if selected_text and selected_text.strip():

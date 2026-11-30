@@ -9,8 +9,10 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 
+import agent_session_store
 import main
 from agent_chat_service import get_agent_chat_service
+from agent_session_store import READING_STATUS_EMPTY, READING_STATUS_UNAVAILABLE
 from agent_providers.base import AgentChatResult, AgentHistoryMessage
 from auth import get_current_user_id
 from config import get_settings
@@ -674,3 +676,123 @@ class LearningProgressApiTest(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(response.json()["status"], "completed")
         self.assertEqual(response.json()["user_id"], LEARNER_A)
+
+    def test_progress_lookup_failure_is_not_reported_as_empty(self) -> None:
+        self.assertNotIn(READING_STATUS_EMPTY, READING_STATUS_UNAVAILABLE)
+
+        async def fail_progress(user_id: str) -> list[dict]:
+            del user_id
+            raise RuntimeError(
+                "list_progress failed: 400 "
+                "column user_progress.created_at does not exist"
+            )
+
+        async def empty_progress(user_id: str) -> list[dict]:
+            del user_id
+            return []
+
+        async def completed_progress(user_id: str) -> list[dict]:
+            return [
+                {
+                    "user_id": user_id,
+                    "item_id": "ml-001-svm-1995",
+                    "status": "completed",
+                    "read_at": "2026-11-30T00:00:00+00:00",
+                    "created_at": "2026-11-30T00:00:00+00:00",
+                    "updated_at": "2026-11-30T00:00:00+00:00",
+                }
+            ]
+
+        original_main = main.list_progress
+        main.list_progress = fail_progress
+        try:
+            failed_list = self.client.get("/api/v1/progress")
+        finally:
+            main.list_progress = original_main
+        self.assertEqual(failed_list.status_code, 502, failed_list.text)
+        self.assertIn("created_at", failed_list.json()["detail"])
+
+        class FakeChatService:
+            def __init__(self) -> None:
+                self.messages: list[str] = []
+
+            async def chat(
+                self,
+                agent,
+                message: str,
+                *,
+                user_id: str,
+                session_id: str,
+                history: list[AgentHistoryMessage],
+            ) -> AgentChatResult:
+                del agent, user_id, session_id, history
+                self.messages.append(message)
+                return AgentChatResult(text="继续", reply_id="progress-reply")
+
+        fake = FakeChatService()
+        main.app.dependency_overrides[get_agent_chat_service] = lambda: fake
+        original_chat = agent_session_store.list_progress
+        try:
+            self.as_user(ADMIN_ID)
+            created = self.client.post(
+                "/api/v1/agents",
+                json={
+                    "agent_key": "progress-status-agent",
+                    "display_name": "阅读状态测试",
+                    "agent_type": "agentscope",
+                    "agentscope_config": {
+                        "model_provider": "deepseek",
+                        "model_name": "deepseek-chat",
+                        "system_prompt": "你是测试助手",
+                        "runtime_config": {},
+                    },
+                },
+            )
+            self.assertEqual(created.status_code, 201, created.text)
+
+            self.as_user(LEARNER_A)
+            body = {
+                "message": "这篇读到哪了",
+                "reading_context": {"item_id": "ml-001-svm-1995"},
+            }
+
+            agent_session_store.list_progress = fail_progress
+            failed_chat = self.client.post(
+                "/api/v1/agents/progress-status-agent/chat",
+                json=body,
+            )
+            self.assertEqual(failed_chat.status_code, 200, failed_chat.text)
+            failed_prompt = fake.messages[-1]
+            self.assertIn(
+                f"阅读状态：{READING_STATUS_UNAVAILABLE}",
+                failed_prompt,
+            )
+            self.assertNotIn(READING_STATUS_EMPTY, failed_prompt)
+            self.assertIn("[第一层 核心教材]", failed_prompt)
+            self.assertIn("[第二层 学习状态]", failed_prompt)
+
+            agent_session_store.list_progress = empty_progress
+            empty_chat = self.client.post(
+                "/api/v1/agents/progress-status-agent/chat",
+                json=body,
+            )
+            self.assertEqual(empty_chat.status_code, 200, empty_chat.text)
+            empty_prompt = fake.messages[-1]
+            self.assertIn(f"阅读状态：{READING_STATUS_EMPTY}", empty_prompt)
+            self.assertNotIn(READING_STATUS_UNAVAILABLE, empty_prompt)
+
+            agent_session_store.list_progress = completed_progress
+            done_chat = self.client.post(
+                "/api/v1/agents/progress-status-agent/chat",
+                json=body,
+            )
+            self.assertEqual(done_chat.status_code, 200, done_chat.text)
+            done_prompt = fake.messages[-1]
+            self.assertIn("阅读状态：已读完", done_prompt)
+            self.assertNotIn(READING_STATUS_EMPTY, done_prompt)
+            self.assertNotIn(READING_STATUS_UNAVAILABLE, done_prompt)
+        finally:
+            agent_session_store.list_progress = original_chat
+            main.app.dependency_overrides.pop(get_agent_chat_service, None)
+            self.as_user(ADMIN_ID)
+            self.client.delete("/api/v1/agents/progress-status-agent")
