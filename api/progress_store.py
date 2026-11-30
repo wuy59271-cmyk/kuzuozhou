@@ -23,7 +23,7 @@ async def list_progress(user_id: str) -> list[dict[str, Any]]:
     url = f"{base}/rest/v1/user_progress"
     params = {
         "user_id": f"eq.{user_id}",
-        "select": "user_id,item_id,status,read_at,updated_at",
+        "select": "user_id,item_id,status,read_at,created_at,updated_at",
     }
     async with create_supabase_client() as client:
         resp = await client.get(url, headers=_headers(), params=params)

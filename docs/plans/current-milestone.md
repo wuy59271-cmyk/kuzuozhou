@@ -53,6 +53,10 @@
 - 验收记录明确真实环境未完成项。
 - 代码按逻辑拆分并形成可审查提交。
 
+## 学习记录（Issue #1）
+
+课级阅读状态仍在 Supabase `user_progress`。测验、知识点、卡点和讲解偏好在业务库，由 FastAPI 读写。每次舟师请求同时注入受体积上限约束的静态主线，以及该用户的学习记录。不存储 `progress_percent` 或 `knowledge_strength`。
+
 ## 下一里程碑
 
 将舟师配置的 Skill、MCP 和按篇检索上下文真正装配进 AgentScope 运行时，并用真实

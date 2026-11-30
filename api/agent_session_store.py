@@ -12,8 +12,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from agent_providers.base import AgentHistoryMessage
 from catalog import get_catalog_item
 from database import SessionLocal
+from learning_store import build_layer2_prompt
 from models import Agent, AgentMessage, AgentRun, AgentSession
 from progress_store import list_progress
+from tutor_context import (
+    assemble_tutor_prompt,
+    load_core_spine,
+    load_item_excerpt,
+    render_layer1,
+)
 
 
 class ChatSessionAccessError(RuntimeError):
@@ -123,14 +130,22 @@ async def prepare_chat(
         )
     if selected_text and selected_text.strip():
         context_lines.append("用户选中文本：\n" + selected_text.strip())
-    prompt_message = message
-    if context_lines:
-        prompt_message = (
-            "[平台阅读上下文]\n"
-            + "\n".join(context_lines)
-            + "\n\n[用户问题]\n"
-            + message
-        )
+    layer1 = render_layer1(
+        spine=load_core_spine(),
+        excerpt=load_item_excerpt(item_id) if item_id else None,
+    )
+    layer2 = await build_layer2_prompt(
+        db,
+        user_id=user_id,
+        item_id=item_id,
+        has_history=bool(history),
+    )
+    prompt_message = assemble_tutor_prompt(
+        layer1=layer1,
+        layer2=layer2,
+        reading_lines=context_lines,
+        user_message=message,
+    )
 
     if session.title == "新对话":
         session.title = message.strip()[:40] or "新对话"

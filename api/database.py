@@ -28,6 +28,11 @@ REQUIRED_TABLES = (
     "skill_configs",
     "agent_mcp_servers",
     "agent_skills",
+    "quiz_attempts",
+    "quiz_answers",
+    "learner_concepts",
+    "learner_stuck_points",
+    "teaching_preferences",
 )
 
 NAMING_CONVENTION = {
@@ -73,25 +78,14 @@ async def get_db() -> AsyncIterator[AsyncSession]:
 
 async def check_mysql() -> None:
     async with engine.connect() as connection:
+        table_list = ", ".join(f"'{name}'" for name in REQUIRED_TABLES)
         result = await connection.execute(
             text(
-                """
+                f"""
                 SELECT COUNT(*)
                 FROM information_schema.tables
                 WHERE table_schema = DATABASE()
-                  AND table_name IN (
-                    'platform_users',
-                    'agents',
-                    'agent_sessions',
-                    'agent_messages',
-                    'agent_runs',
-                    'agentscope_agent_configs',
-                    'external_agent_configs',
-                    'mcp_server_configs',
-                    'skill_configs',
-                    'agent_mcp_servers',
-                    'agent_skills'
-                  )
+                  AND table_name IN ({table_list})
                 """
             )
         )

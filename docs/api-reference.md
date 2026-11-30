@@ -139,6 +139,12 @@ Provider Descriptor 返回稳定 Provider 类型、展示名称、声明能力�
 请求中的 `reading_context` 会作为内部提示注入模型，包含材料标题、阅读进度和
 选中的文本；用户原始消息仍按原文持久化，不保存内部提示。
 
+同一次提示还会带上两层分开的上下文，见下文「舟师两层上下文」：
+
+- 第一层是受体积上限约束的静态教学主线，可选地附上当前材料导读节选。
+- 第二层是该用户已保存的讲解偏好、知识点、未解决卡点和最近一次测验摘要。
+- 作答全文不进入提示。对话历史仍作为消息列表补充，不写进教材文件。
+
 ### POST `/api/v1/agents/{agent_key}/chat/stream`
 
 使用 Server-Sent Events 返回流式文本。管理员和成员均可运行已启用智能体。
@@ -328,6 +334,7 @@ Provider Descriptor 返回稳定 Provider 类型、展示名称、声明能力�
 | `item_id` | string | 材料 id |
 | `status` | `"started"` \| `"completed"` | 阅读状态 |
 | `read_at` | string? | ISO 时间（读完时） |
+| `created_at` | string? | 创建时间。已有 Supabase 表需先执行 `docs/progress-schema.sql` 中的 `created_at` 补列 |
 | `updated_at` | string? | 更新时间 |
 
 **常见错误**：401 未带或无效 token；502 Supabase 配置或 PostgREST 错误。
@@ -358,6 +365,99 @@ Provider Descriptor 返回稳定 Provider 类型、展示名称、声明能力�
 
 ---
 
-## 规划中（未实现）
+## 舟师两层上下文
 
-- `user_settings` 读写 API
+DeepSeek 无状态。`prepare_chat` 每次都重新组装提示，两层分开，不把学习记录写进
+`library/core-spine.md` 或论文正文。
+
+| 层 | 内容 | 体积 |
+|---|---|---|
+| 第一层 | `library/core-spine.md` 的 Python→强化学习主线；若当前材料有导读，再附 `guide.md` 节选 | 整段最多 3500 字符。主线全文保留。超限只裁剪节选 |
+| 第二层 | 当前用户的讲解偏好、知识点、未解决卡点、最近一次测验的得分和错题标识 | 独立组装，不因第一层超限而删除 |
+
+没有学习记录时，第二层仍出现，并说明当前没有已保存记录。已有记录时，提示要求按记录继续，不把学习者当成新学员。
+
+## 学习记录 API
+
+身份继续用 Supabase Auth：`Authorization: Bearer <access_token>`。`user_id` 只从令牌解析，请求体不能传 `user_id`。未登录返回 401。资源不属于当前用户时返回 404。
+
+课级 `started` / `completed` 仍用上面的 `GET/PUT /api/v1/progress`（Supabase `user_progress`）。不存储 `progress_percent`、`knowledge_strength` 或 1–5 分。进度摘要由知识点状态和测验结果计算。
+
+测验、知识点、卡点和讲解偏好在业务库 MySQL，由 FastAPI 读写。
+
+### 测验
+
+`POST /api/v1/learning/quiz-attempts` 提交即保存，不需要另外的保存按钮。
+
+请求体：
+
+| 字段 | 说明 |
+|---|---|
+| `item_id` | 课或材料编号 |
+| `quiz_id` | 该课测验标识 |
+| `answers` | 至少一题。每题含 `question_id`、`answer`、`is_correct` |
+| `concepts` | 可选。批改后要更新的知识点；`item_id` 省略时沿用本次答卷的课 |
+
+`score` 由服务端按答对题数计算，客户端不能提交。同一答卷的 `question_id` 不能重复。
+
+成功为 **201**，正文含 `persisted: true`、`attempt_id`、`score`、`question_count`、`submitted_at`、`created_at`、`updated_at` 和每题作答。只有 201 且 `persisted` 为 true 时，界面才能显示已提交。
+
+保存失败为 **503**：
+
+```json
+{"detail": {"code": "quiz_not_persisted", "message": "测验提交没有保存成功，请重试。本次不应显示为已提交。"}}
+```
+
+此时答卷和同一次请求里的知识点更新都不会留下。校验失败为 422，同样视为未提交。
+
+`GET /api/v1/learning/quiz-attempts?item_id={item_id}&quiz_id={quiz_id}` 返回当前用户该课最近 50 次答卷，含作答。`quiz_id` 可省略。
+
+`GET /api/v1/learning/quiz-attempts/{attempt_id}` 读取一份答卷。他人或不存在统一 404。
+
+### 知识点
+
+`PUT /api/v1/learning/concepts`
+
+```json
+{"concepts": [{"concept_id": "py-01-variables", "item_id": "py-01", "status": "covered"}]}
+```
+
+`status` 为 `covered`、`needs_review` 或 `not_covered`。`not_covered` 会删除记录；没有记录就表示尚未覆盖。同一 `concept_id` 再次写入会替换状态，并保留原来的 `created_at`。
+
+`GET /api/v1/learning/concepts?item_id={item_id}` 只返回已有记录。省略 `item_id` 时返回该用户全部知识点。
+
+### 卡点
+
+`POST /api/v1/learning/stuck-points` 新建一条 `open` 记录。正文含 `summary`（1–200 字），`item_id` 和 `concept_id` 可空。
+
+`PUT /api/v1/learning/stuck-points/{stuck_id}` 将 `status` 改为 `open` 或 `resolved`。改为 `resolved` 时写入 `resolved_at`。他人的卡点返回 404。
+
+`GET /api/v1/learning/stuck-points?item_id=&status=` 列出当前用户的卡点。下次舟师请求会注入仍为 `open` 的卡点摘要。
+
+### 讲解偏好
+
+每位用户只有一份当前记录。`PUT /api/v1/learning/preferences` 替换整份，旧值不会留在库里。
+
+| 字段 | 取值 |
+|---|---|
+| `explanation_style` | `examples_first`、`intuition_then_formula`、`formula_first` |
+| `verbosity` | `short`、`normal`、`detailed` |
+| `note` | 可空，最多 500 字。学习者和舟师都通过这个接口更新 |
+
+`GET /api/v1/learning/preferences` 返回 `{"preference": null}` 或当前记录。
+
+### 课文摘要
+
+`GET /api/v1/learning/lessons/{item_id}/summary` 给界面看某一课，不是完整仪表盘。
+
+| 字段 | 说明 |
+|---|---|
+| `quizzed` | 该用户该课是否至少交过一次 |
+| `attempt_count` | 答卷次数 |
+| `latest_score` | 最近一次答对题数；未测过为 null |
+| `latest_question_count` | 最近一次题目数 |
+| `latest_quiz_id` / `latest_submitted_at` | 最近一次测验 |
+| `covered_count` / `needs_review_count` | 该课知识点数量 |
+| `concepts` | 最多 20 条 `concept_id`、`status`、`updated_at` |
+
+响应里没有 `progress_percent`。阅读完成状态仍看 `/api/v1/progress`。

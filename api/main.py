@@ -20,6 +20,7 @@ from config import get_nacos_settings_manager, get_settings
 from config_api import router as config_router
 from database import close_connections
 from health import HealthResponse, get_health
+from learning_api import router as learning_router
 from mcp_api import router as mcp_router
 from progress_store import list_progress, upsert_progress
 from skill_api import router as skill_router
@@ -67,6 +68,7 @@ app.include_router(agent_session_router)
 app.include_router(config_router)
 app.include_router(mcp_router)
 app.include_router(skill_router)
+app.include_router(learning_router)
 
 def _load_catalog() -> dict[str, Any]:
     return load_catalog()
