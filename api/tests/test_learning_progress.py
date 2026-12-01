@@ -23,6 +23,8 @@ from tutor_context import SPINE_PATH
 LEARNER_A = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
 LEARNER_B = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
 ADMIN_ID = "cccccccc-cccc-cccc-cccc-cccccccccccc"
+CROSS_LEARNER = "dddddddd-dddd-dddd-dddd-dddddddddddd"
+LEARNER_IDS = (LEARNER_A, LEARNER_B, CROSS_LEARNER)
 ITEM_ID = "py-01"
 QUIZ_ID = "py-01-quiz"
 ANSWER_LEAK = "UNIQUE_ANSWER_SHOULD_NOT_LEAK_9f3a"
@@ -47,13 +49,18 @@ class LearningProgressApiTest(unittest.TestCase):
         cls._wipe_learning_rows()
         with Session(cls.engine) as session:
             session.query(PlatformUser).filter(
-                PlatformUser.user_id.in_([LEARNER_A, LEARNER_B, ADMIN_ID])
+                PlatformUser.user_id.in_([*LEARNER_IDS, ADMIN_ID])
             ).delete(synchronize_session=False)
             session.add_all(
                 [
                     PlatformUser(user_id=ADMIN_ID, role="admin", is_enabled=True),
                     PlatformUser(user_id=LEARNER_A, role="member", is_enabled=True),
                     PlatformUser(user_id=LEARNER_B, role="member", is_enabled=True),
+                    PlatformUser(
+                        user_id=CROSS_LEARNER,
+                        role="member",
+                        is_enabled=True,
+                    ),
                 ]
             )
             session.commit()
@@ -68,10 +75,12 @@ class LearningProgressApiTest(unittest.TestCase):
         cls._wipe_learning_rows()
         with Session(cls.engine) as session:
             session.query(Agent).filter(
-                Agent.agent_key == "learning-context-agent"
+                Agent.agent_key.in_(
+                    ["learning-context-agent", "cross-lesson-agent"]
+                )
             ).delete(synchronize_session=False)
             session.query(PlatformUser).filter(
-                PlatformUser.user_id.in_([LEARNER_A, LEARNER_B, ADMIN_ID])
+                PlatformUser.user_id.in_([*LEARNER_IDS, ADMIN_ID])
             ).delete(synchronize_session=False)
             session.commit()
         cls.engine.dispose()
@@ -80,28 +89,36 @@ class LearningProgressApiTest(unittest.TestCase):
     def _wipe_learning_rows(cls) -> None:
         with Session(cls.engine) as session:
             session.execute(
-                text("DELETE FROM quiz_answers WHERE user_id IN (:a, :b)"),
-                {"a": LEARNER_A, "b": LEARNER_B},
-            )
-            session.execute(
-                text("DELETE FROM quiz_attempts WHERE user_id IN (:a, :b)"),
-                {"a": LEARNER_A, "b": LEARNER_B},
-            )
-            session.execute(
-                text("DELETE FROM learner_concepts WHERE user_id IN (:a, :b)"),
-                {"a": LEARNER_A, "b": LEARNER_B},
+                text(
+                    "DELETE FROM quiz_answers WHERE user_id IN (:a, :b, :c)"
+                ),
+                {"a": LEARNER_A, "b": LEARNER_B, "c": CROSS_LEARNER},
             )
             session.execute(
                 text(
-                    "DELETE FROM learner_stuck_points WHERE user_id IN (:a, :b)"
+                    "DELETE FROM quiz_attempts WHERE user_id IN (:a, :b, :c)"
                 ),
-                {"a": LEARNER_A, "b": LEARNER_B},
+                {"a": LEARNER_A, "b": LEARNER_B, "c": CROSS_LEARNER},
             )
             session.execute(
                 text(
-                    "DELETE FROM teaching_preferences WHERE user_id IN (:a, :b)"
+                    "DELETE FROM learner_concepts WHERE user_id IN (:a, :b, :c)"
                 ),
-                {"a": LEARNER_A, "b": LEARNER_B},
+                {"a": LEARNER_A, "b": LEARNER_B, "c": CROSS_LEARNER},
+            )
+            session.execute(
+                text(
+                    "DELETE FROM learner_stuck_points WHERE user_id IN "
+                    "(:a, :b, :c)"
+                ),
+                {"a": LEARNER_A, "b": LEARNER_B, "c": CROSS_LEARNER},
+            )
+            session.execute(
+                text(
+                    "DELETE FROM teaching_preferences WHERE user_id IN "
+                    "(:a, :b, :c)"
+                ),
+                {"a": LEARNER_A, "b": LEARNER_B, "c": CROSS_LEARNER},
             )
             session.commit()
 
@@ -160,7 +177,7 @@ class LearningProgressApiTest(unittest.TestCase):
                 ],
                 "concepts": [
                     {
-                        "concept_id": "py-01-loops",
+                        "concept_id": "py-01-quiz-loops",
                         "status": "needs_review",
                     }
                 ],
@@ -634,6 +651,152 @@ class LearningProgressApiTest(unittest.TestCase):
             main.app.dependency_overrides.pop(get_agent_chat_service, None)
             self.as_user(ADMIN_ID)
             self.client.delete("/api/v1/agents/learning-context-agent")
+
+    def test_other_lesson_records_stay_in_layer2(self) -> None:
+        lesson_a = "ml-001-svm-1995"
+        lesson_b = "ml-003-bagging-1996"
+        concept_id = "py-cross-variables"
+        quiz_id = "cross-quiz-a"
+        self.as_user(CROSS_LEARNER)
+        created_concept = self.client.put(
+            "/api/v1/learning/concepts",
+            json={
+                "concepts": [
+                    {
+                        "concept_id": concept_id,
+                        "status": "needs_review",
+                        "item_id": lesson_a,
+                    }
+                ]
+            },
+        )
+        self.assertEqual(created_concept.status_code, 200, created_concept.text)
+        submitted = self.client.post(
+            "/api/v1/learning/quiz-attempts",
+            json={
+                "item_id": lesson_a,
+                "quiz_id": quiz_id,
+                "answers": [
+                    {
+                        "question_id": "q-cross-a",
+                        "answer": "只属于课 A 的作答",
+                        "is_correct": False,
+                    }
+                ],
+            },
+        )
+        self.assertEqual(submitted.status_code, 201, submitted.text)
+
+        class FakeChatService:
+            def __init__(self) -> None:
+                self.messages: list[str] = []
+
+            async def chat(
+                self,
+                agent,
+                message: str,
+                *,
+                user_id: str,
+                session_id: str,
+                history: list[AgentHistoryMessage],
+            ) -> AgentChatResult:
+                del agent, user_id, session_id, history
+                self.messages.append(message)
+                return AgentChatResult(text="继续", reply_id="cross-reply")
+
+        fake = FakeChatService()
+        main.app.dependency_overrides[get_agent_chat_service] = lambda: fake
+        try:
+            self.as_user(ADMIN_ID)
+            created = self.client.post(
+                "/api/v1/agents",
+                json={
+                    "agent_key": "cross-lesson-agent",
+                    "display_name": "跨课上下文测试",
+                    "agent_type": "agentscope",
+                    "agentscope_config": {
+                        "model_provider": "deepseek",
+                        "model_name": "deepseek-chat",
+                        "system_prompt": "你是测试助手",
+                        "runtime_config": {},
+                    },
+                },
+            )
+            self.assertEqual(created.status_code, 201, created.text)
+
+            self.as_user(CROSS_LEARNER)
+            chat = self.client.post(
+                "/api/v1/agents/cross-lesson-agent/chat",
+                json={
+                    "message": "换一课还记得我吗",
+                    "reading_context": {"item_id": lesson_b},
+                },
+            )
+            self.assertEqual(chat.status_code, 200, chat.text)
+            prompt = fake.messages[-1]
+            self.assertIn(
+                "不要把该学习者当成第一次上课的新学员。",
+                prompt,
+            )
+            self.assertNotIn(
+                "当前没有已保存的测验、知识点、卡点或讲解偏好。",
+                prompt,
+            )
+            self.assertIn(concept_id, prompt)
+            self.assertIn(f"quiz_id={quiz_id}", prompt)
+            self.assertIn("q-cross-a", prompt)
+            self.assertNotIn("只属于课 A 的作答", prompt)
+
+            moved = self.client.post(
+                "/api/v1/learning/quiz-attempts",
+                json={
+                    "item_id": lesson_b,
+                    "quiz_id": "cross-quiz-b",
+                    "answers": [
+                        {
+                            "question_id": "q-cross-b",
+                            "answer": "课 B",
+                            "is_correct": True,
+                        }
+                    ],
+                    "concepts": [
+                        {
+                            "concept_id": concept_id,
+                            "status": "covered",
+                        }
+                    ],
+                },
+            )
+            self.assertEqual(moved.status_code, 201, moved.text)
+            listed = self.client.get("/api/v1/learning/concepts")
+            saved = next(
+                item
+                for item in listed.json()["items"]
+                if item["concept_id"] == concept_id
+            )
+            self.assertEqual(saved["item_id"], lesson_a)
+            self.assertEqual(saved["status"], "covered")
+
+            again = self.client.post(
+                "/api/v1/agents/cross-lesson-agent/chat",
+                json={
+                    "message": "回到第一课",
+                    "reading_context": {"item_id": lesson_a},
+                },
+            )
+            self.assertEqual(again.status_code, 200, again.text)
+            again_prompt = fake.messages[-1]
+            self.assertIn(concept_id, again_prompt)
+            self.assertIn("quiz_id=cross-quiz-a", again_prompt)
+            self.assertIn("quiz_id=cross-quiz-b", again_prompt)
+            self.assertIn(
+                "不要把该学习者当成第一次上课的新学员。",
+                again_prompt,
+            )
+        finally:
+            main.app.dependency_overrides.pop(get_agent_chat_service, None)
+            self.as_user(ADMIN_ID)
+            self.client.delete("/api/v1/agents/cross-lesson-agent")
 
     def test_schema_has_no_rejected_score_fields(self) -> None:
         with Session(self.engine) as db:

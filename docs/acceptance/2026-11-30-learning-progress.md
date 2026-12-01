@@ -50,6 +50,12 @@
 
 命令与上表相同，结果为 `37/37` 通过。其中 `test_progress_lookup_failure_is_not_reported_as_empty` 同时覆盖失败、空列表和已读完。
 
+## 补测：换课仍认出老学员
+
+第二层不再只看当前课。打开另一课时，仍注入该用户已有知识点和最近测验，并写明不要当成新学员。已有 `item_id` 的知识点不会被另一课的写入改走。
+
+同一命令再跑为 `38/38` 通过。新增 `test_other_lesson_records_stay_in_layer2`。
+
 ## 结论
 
 `自动化测试通过`

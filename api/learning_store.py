@@ -192,7 +192,7 @@ async def apply_concepts(
             )
             db.add(existing)
         else:
-            existing.item_id = item_id
+            existing.item_id = _kept_item_id(existing.item_id, item_id)
             existing.status = row["status"]
             existing.updated_at = now
         kept.append(existing)
@@ -409,6 +409,13 @@ async def lesson_summary(
     }
 
 
+def _kept_item_id(current: str | None, incoming: str | None) -> str | None:
+    """已有课时不改归属。concept_id 跨课稳定，不能被另一课的写入挪走。"""
+    if current is None:
+        return incoming
+    return current
+
+
 def _status_label(status: str) -> str:
     if status == "needs_review":
         return "需复习"
@@ -424,16 +431,19 @@ async def build_layer2_prompt(
     item_id: str | None,
     has_history: bool,
 ) -> str:
-    """组装第二层。只引用已保存记录，不抄入作答全文。"""
+    """组装第二层。只引用已保存记录，不抄入作答全文。
+
+    当前课优先，但不丢掉其他课。是否已有记录按该用户的全部记录判断。
+    """
     preference = await get_preference(db, user_id=user_id)
-    concept_stmt = select(LearnerConcept).where(LearnerConcept.user_id == user_id)
-    if item_id:
-        concept_stmt = concept_stmt.where(
-            (LearnerConcept.item_id == item_id)
-            | (LearnerConcept.item_id.is_(None))
-        )
-    concepts = list((await db.scalars(concept_stmt)).all())
-    concepts.sort(key=lambda row: (row.status != "needs_review", row.concept_id))
+    concepts = list(
+        (
+            await db.scalars(
+                select(LearnerConcept).where(LearnerConcept.user_id == user_id)
+            )
+        ).all()
+    )
+    concepts.sort(key=lambda row: _concept_prompt_key(row, item_id))
 
     stuck_stmt = select(LearnerStuckPoint).where(
         LearnerStuckPoint.user_id == user_id,
@@ -445,19 +455,20 @@ async def build_layer2_prompt(
             key=lambda row: (row.item_id != item_id, row.concept_id or "", row.stuck_id)
         )
 
-    attempt_stmt = (
-        select(QuizAttempt)
-        .where(QuizAttempt.user_id == user_id)
-        .options(selectinload(QuizAttempt.answers))
-        .order_by(QuizAttempt.submitted_at.desc(), QuizAttempt.attempt_id.desc())
-        .limit(1)
+    latest_any = await _latest_attempt(db, user_id=user_id, item_id=None)
+    latest_item = (
+        await _latest_attempt(db, user_id=user_id, item_id=item_id)
+        if item_id
+        else None
     )
-    if item_id:
-        attempt_stmt = attempt_stmt.where(QuizAttempt.item_id == item_id)
-    latest = await db.scalar(attempt_stmt)
+    latest_other = (
+        await _latest_attempt(db, user_id=user_id, exclude_item_id=item_id)
+        if item_id
+        else None
+    )
 
     lines = ["[第二层 学习状态]", "以下内容来自已保存的学习记录，不属于教材正文。"]
-    has_records = any((preference, concepts, stuck_points, latest))
+    has_records = any((preference, concepts, stuck_points, latest_any))
     if has_records:
         lines.append(
             "请按这些记录继续教学，不要把该学习者当成第一次上课的新学员。"
@@ -496,22 +507,62 @@ async def build_layer2_prompt(
         if len(stuck_points) > PROMPT_STUCK_LIMIT:
             lines.append("其余未解决卡点已省略。")
 
-    if latest is not None:
-        wrong = [
-            answer.question_id
-            for answer in latest.answers
-            if not answer.is_correct
-        ][:PROMPT_WRONG_QUESTION_LIMIT]
-        wrong_label = "、".join(wrong) if wrong else "无"
-        lines.append(
-            "近期测验："
-            f"item_id={latest.item_id} "
-            f"quiz_id={latest.quiz_id} "
-            f"score={latest.score}/{len(list(latest.answers))} "
-            f"submitted_at={latest.submitted_at.isoformat()} "
-            f"错题={wrong_label}"
-        )
+    if latest_item is not None:
+        lines.append(_quiz_line("本课近期测验", latest_item))
+    if latest_other is not None:
+        lines.append(_quiz_line("其他课最近测验", latest_other))
+    if item_id is None and latest_any is not None:
+        lines.append(_quiz_line("近期测验", latest_any))
 
     if has_history:
         lines.append("本会话已有对话历史，只作补充，不替代以上学习记录。")
     return "\n".join(lines)
+
+
+def _concept_prompt_key(row: LearnerConcept, item_id: str | None) -> tuple:
+    if item_id and row.item_id == item_id:
+        group = 0
+    elif row.item_id is None:
+        group = 1
+    else:
+        group = 2
+    review_rank = 0 if row.status == "needs_review" else 1
+    return (group, review_rank, row.concept_id)
+
+
+async def _latest_attempt(
+    db: AsyncSession,
+    *,
+    user_id: str,
+    item_id: str | None = None,
+    exclude_item_id: str | None = None,
+) -> QuizAttempt | None:
+    stmt = (
+        select(QuizAttempt)
+        .where(QuizAttempt.user_id == user_id)
+        .options(selectinload(QuizAttempt.answers))
+        .order_by(QuizAttempt.submitted_at.desc(), QuizAttempt.attempt_id.desc())
+        .limit(1)
+    )
+    if item_id:
+        stmt = stmt.where(QuizAttempt.item_id == item_id)
+    if exclude_item_id:
+        stmt = stmt.where(QuizAttempt.item_id != exclude_item_id)
+    return await db.scalar(stmt)
+
+
+def _quiz_line(prefix: str, attempt: QuizAttempt) -> str:
+    wrong = [
+        answer.question_id
+        for answer in attempt.answers
+        if not answer.is_correct
+    ][:PROMPT_WRONG_QUESTION_LIMIT]
+    wrong_label = "、".join(wrong) if wrong else "无"
+    return (
+        f"{prefix}："
+        f"item_id={attempt.item_id} "
+        f"quiz_id={attempt.quiz_id} "
+        f"score={attempt.score}/{len(list(attempt.answers))} "
+        f"submitted_at={attempt.submitted_at.isoformat()} "
+        f"错题={wrong_label}"
+    )

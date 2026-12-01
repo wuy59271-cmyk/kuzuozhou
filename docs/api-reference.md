@@ -424,7 +424,9 @@ DeepSeek 无状态。`prepare_chat` 每次都重新组装提示，两层分开�
 {"concepts": [{"concept_id": "py-01-variables", "item_id": "py-01", "status": "covered"}]}
 ```
 
-`status` 为 `covered`、`needs_review` 或 `not_covered`。`not_covered` 会删除记录；没有记录就表示尚未覆盖。同一 `concept_id` 再次写入会替换状态，并保留原来的 `created_at`。
+`status` 为 `covered`、`needs_review` 或 `not_covered`。`not_covered` 会删除记录；没有记录就表示尚未覆盖。同一 `concept_id` 再次写入会替换状态，并保留原来的 `created_at`。已经记下的 `item_id` 不会被另一次写入改到别的课；`concept_id` 才是跨课的稳定标识。
+
+舟师的第二层按该用户的全部记录判断是不是新学员。当前课的知识点和测验排在前面；其他课的知识点和最近一次测验仍会注入，不会因为打开新课就写成没有记录。
 
 `GET /api/v1/learning/concepts?item_id={item_id}` 只返回已有记录。省略 `item_id` 时返回该用户全部知识点。
 
