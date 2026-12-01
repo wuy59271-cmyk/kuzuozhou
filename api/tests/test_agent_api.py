@@ -412,11 +412,15 @@ class AgentApiTest(unittest.TestCase):
                 json={"message": "你好"},
             )
             self.assertEqual(reply.status_code, 200, reply.text)
-            self.assertEqual(reply.json()["text"], "聊天测试智能体：你好")
             self.assertEqual(reply.json()["reply_id"], "reply-test")
             self.assertTrue(reply.json()["session_id"])
             self.assertTrue(reply.json()["run_id"])
-            self.assertEqual(fake_service.messages, ["你好"])
+            self.assertEqual(len(fake_service.messages), 1)
+            prompt = fake_service.messages[0]
+            self.assertIn("[第一层 核心教材]", prompt)
+            self.assertIn("[第二层 学习状态]", prompt)
+            self.assertIn("[用户问题]\n你好", prompt)
+            self.assertIn("[用户问题]\n你好", reply.json()["text"])
 
             self.as_user(ADMIN_ID)
             disabled = self.client.patch(
@@ -431,7 +435,7 @@ class AgentApiTest(unittest.TestCase):
                 json={"message": "停用后不应调用"},
             )
             self.assertEqual(blocked.status_code, 409, blocked.text)
-            self.assertEqual(fake_service.messages, ["你好"])
+            self.assertEqual(len(fake_service.messages), 1)
 
             self.as_user(ADMIN_ID)
             deleted = self.client.delete("/api/v1/agents/chat-agent")
@@ -539,7 +543,9 @@ class AgentApiTest(unittest.TestCase):
             self.assertIn('"run_id":', body)
             self.assertIn("event: start", body)
             self.assertIn("event: text_delta", body)
-            self.assertIn('"delta": "流式回复"', body)
+            self.assertIn("[第一层 核心教材]", body)
+            self.assertIn("[第二层 学习状态]", body)
+            self.assertIn("[用户问题]\\n流式回复", body)
             self.assertIn("event: done", body)
             self.assertFalse(fake_runtime.closed)
 
@@ -563,7 +569,8 @@ class AgentApiTest(unittest.TestCase):
                     [message.role for message in messages],
                     ["user", "assistant"],
                 )
-                self.assertEqual(messages[1].content, "流式回复")
+                self.assertEqual(messages[0].content, "流式回复")
+                self.assertIn("[用户问题]\n流式回复", messages[1].content)
 
             deleted = self.client.delete("/api/v1/agents/stream-agent")
             self.assertEqual(deleted.status_code, 204, deleted.text)

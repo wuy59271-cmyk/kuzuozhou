@@ -20,6 +20,12 @@ docker compose up -d
 - `mcp_server_configs`：stdio / HTTP MCP 服务配置
 - `skill_configs`：技能来源、说明及配置
 - `agent_mcp_servers`、`agent_skills`：智能体与 MCP、技能的关联表
+- `quiz_attempts`、`quiz_answers`：测验答卷和逐题作答
+- `learner_concepts`：知识点状态（无行表示尚未覆盖）
+- `learner_stuck_points`：卡住的点
+- `teaching_preferences`：每位用户当前一份讲解偏好
+
+课级 `started` / `completed` 仍在 Supabase `user_progress`，不在上面的 MySQL 表里。
 
 数据库结构由 Alembic 管理，应用启动时不会自动改表。
 表职责和类型约束见 [多智能体注册模型](../docs/agent-registry-schema.md)。

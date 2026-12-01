@@ -8,9 +8,14 @@ create table if not exists user_progress (
   status      text not null default 'started'
               check (status in ('started', 'completed')),
   read_at     timestamptz,
+  created_at  timestamptz not null default now(),
   updated_at  timestamptz not null default now(),
   primary key (user_id, item_id)
 );
+
+-- 已有表补公共元数据。不新增 progress_percent。
+alter table user_progress
+  add column if not exists created_at timestamptz not null default now();
 
 create index if not exists idx_user_progress_user on user_progress (user_id);
 
@@ -29,3 +34,6 @@ create table if not exists user_settings (
 );
 
 comment on column user_settings.words_per_day is '与复习评语 0～10 条设计一致，默认 10';
+
+-- user_settings 仍是草稿，不是讲解偏好。
+-- 讲解偏好、测验、知识点和卡点在业务库 MySQL，由 FastAPI 读写。
